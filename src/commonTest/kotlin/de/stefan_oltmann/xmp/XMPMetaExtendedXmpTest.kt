@@ -1,6 +1,7 @@
 package de.stefan_oltmann.xmp
 
 import de.stefan_oltmann.xmp.internal.XMPErrorConst
+import de.stefan_oltmann.xmp.options.PropertyOptions
 import de.stefan_oltmann.xmp.options.SerializeOptions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -127,6 +128,63 @@ class XMPMetaExtendedXmpTest {
         val xmpMeta = XMPMetaFactory.parseFromString(merged)
 
         assertAllPropertiesPresent(xmpMeta, schemaNamespaces.size, 5)
+    }
+
+    /**
+     * A nested `rdf:Description` inside a struct must stay part of its top-level block. The
+     * splitter previously treated the nested element as a block boundary, so both the main
+     * packet and the extended data became ill-formed XML.
+     */
+    @Test
+    fun testPartitionNestedDescriptionRoundTrip() {
+
+        for (useCanonicalFormat in listOf(false, true)) {
+
+            val packet = createNestedDescriptionPacket(useCanonicalFormat)
+
+            val partition = XMPMetaFactory.partitionPacket(
+                packet,
+                maxMainPacketBytes,
+                maxExtendedChunkBytes
+            )
+
+            assertTrue(partition.extendedChunks.isNotEmpty())
+
+            assertTrue(partition.mainPacket.encodeToByteArray().size <= maxMainPacketBytes)
+
+            val xmpMeta = XMPMetaFactory.parseFromString(
+                partition.mainPacket,
+                partition.extendedChunks
+            )
+
+            assertEquals(
+                expected = "True",
+                actual = xmpMeta.getStructField(
+                    XMPConst.NS_EXIF,
+                    "Flash",
+                    XMPConst.NS_EXIF,
+                    "Fired"
+                )?.getValue(),
+                message = "canonical: $useCanonicalFormat"
+            )
+
+            assertEquals(
+                expected = "high",
+                actual = xmpMeta.getStructField(
+                    XMPConst.NS_EXIF,
+                    "Flash/exif:Mode",
+                    XMPConst.NS_EXIF,
+                    "Level"
+                )?.getValue(),
+                message = "canonical: $useCanonicalFormat"
+            )
+
+            assertEquals(
+                expected = "value-0-with-some-length",
+                actual = xmpMeta.getPropertyString(XMPConst.NS_EXIF, "Bulk0"),
+                message = "canonical: $useCanonicalFormat"
+            )
+        }
     }
 
     /**
@@ -544,6 +602,46 @@ class XMPMetaExtendedXmpTest {
                 )
 
         return XMPMetaFactory.serializeToString(xmpMeta, SerializeOptions())
+    }
+
+    /**
+     * Builds an oversized packet whose `exif:Flash` struct has a simple attribute field and
+     * a nested struct, so the compact writer emits an inner `rdf:Description`; the canonical
+     * writer emits one for every struct.
+     */
+    private fun createNestedDescriptionPacket(useCanonicalFormat: Boolean): String {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        xmpMeta.setProperty(
+            XMPConst.NS_EXIF,
+            "Flash",
+            null,
+            PropertyOptions().setStruct(true)
+        )
+
+        xmpMeta.setProperty(XMPConst.NS_EXIF, "Flash/exif:Fired", "True")
+
+        xmpMeta.setProperty(
+            XMPConst.NS_EXIF,
+            "Flash/exif:Mode",
+            null,
+            PropertyOptions().setStruct(true)
+        )
+
+        xmpMeta.setProperty(XMPConst.NS_EXIF, "Flash/exif:Mode/exif:Level", "high")
+
+        for (index in 0 until 8)
+            xmpMeta.setProperty(
+                XMPConst.NS_EXIF,
+                "Bulk$index",
+                "value-$index-with-some-length"
+            )
+
+        return XMPMetaFactory.serializeToString(
+            xmpMeta,
+            SerializeOptions().setUseCanonicalFormat(useCanonicalFormat)
+        )
     }
 
     /**

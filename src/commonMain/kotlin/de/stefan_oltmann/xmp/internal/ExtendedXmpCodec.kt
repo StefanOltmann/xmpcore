@@ -41,6 +41,14 @@ internal object ExtendedXmpCodec {
 
     private const val DESCRIPTION_OPEN_TAG = "<rdf:Description"
 
+    private const val DESCRIPTION_CLOSE_TAG = "</rdf:Description>"
+
+    /**
+     * Characters that may follow the `rdf:Description` tag name: the tag end and the
+     * self-closing slash.
+     */
+    private val DESCRIPTION_TAG_NAME_END_CHARS = setOf('>', '/')
+
     /**
      * Minimal self-contained wrapper for the extended data. The moved `rdf:Description`
      * blocks declare their own namespaces, so no further declarations are required here.
@@ -194,25 +202,6 @@ internal object ExtendedXmpCodec {
         val header = cleanedPacket.substring(0, headerEnd)
         val footer = cleanedPacket.substring(footerStart)
         val content = cleanedPacket.substring(headerEnd, footerStart)
-
-        /*
-         * Content outside the recognized description blocks would be silently dropped from the
-         * extended data. RDF legally allows node elements other than rdf:Description, so a
-         * packet the splitter cannot fully understand must fail instead of losing metadata.
-         * Whitespace between the blocks is not content.
-         */
-        val firstBlockStart = content.indexOf(DESCRIPTION_OPEN_TAG)
-
-        val hasUnrecognizedContent =
-            (firstBlockStart == -1 && content.isNotBlank()) ||
-                (firstBlockStart > 0 && content.substring(0, firstBlockStart).isNotBlank())
-
-        if (hasUnrecognizedContent)
-            throw XMPException(
-                "The XMP packet uses RDF structures this writer cannot split into main and " +
-                    "extended data.",
-                XMPErrorConst.BADXMP
-            )
 
         /*
          * The stale-reference pass above already removed the references this
@@ -573,27 +562,166 @@ internal object ExtendedXmpCodec {
     }
 
     /**
-     * Splits the content between the `rdf:RDF` tags into blocks that each start with an
-     * `rdf:Description` element.
+     * Splits the content between the `rdf:RDF` tags into its top-level `rdf:Description`
+     * blocks. A nested description inside a struct belongs to the surrounding block, so the
+     * scan tracks the element depth instead of matching the opening tag as plain text.
+     * Content outside a top-level description block would be dropped from the extended data
+     * and therefore fails the split.
      */
     private fun splitDescriptions(content: String): List<String> {
 
         val blocks = mutableListOf<String>()
 
-        var blockStart = content.indexOf(DESCRIPTION_OPEN_TAG)
+        var position = 0
 
-        while (blockStart != -1) {
+        while (position < content.length) {
 
-            val nextBlockStart = content.indexOf(DESCRIPTION_OPEN_TAG, blockStart + 1)
+            val blockStart = findDescriptionStart(content, position)
 
-            val blockEnd = if (nextBlockStart == -1) content.length else nextBlockStart
+            if (blockStart == -1) {
+
+                if (content.substring(position).isNotBlank())
+                    throw unrecognizedContentException()
+
+                break
+            }
+
+            if (content.substring(position, blockStart).isNotBlank())
+                throw unrecognizedContentException()
+
+            val blockEnd = findDescriptionEnd(content, blockStart)
 
             blocks.add(content.substring(blockStart, blockEnd))
 
-            blockStart = nextBlockStart
+            position = blockEnd
         }
 
         return blocks
+    }
+
+    /**
+     * Builds the exception for RDF content the splitter cannot assign to a top-level
+     * description block.
+     */
+    private fun unrecognizedContentException(): XMPException =
+        XMPException(
+            "The XMP packet uses RDF structures this writer cannot split into main and " +
+                "extended data.",
+            XMPErrorConst.BADXMP
+        )
+
+    /**
+     * Returns the index of the next `rdf:Description` start tag at or behind [from], or -1.
+     * The character behind the tag name must end it, so longer names do not match.
+     */
+    private fun findDescriptionStart(content: String, from: Int): Int {
+
+        var index = content.indexOf(DESCRIPTION_OPEN_TAG, from)
+
+        while (index != -1) {
+
+            val following = content.getOrNull(index + DESCRIPTION_OPEN_TAG.length)
+
+            if (following == null || following in DESCRIPTION_TAG_NAME_END_CHARS || following.isWhitespace())
+                return index
+
+            index = content.indexOf(DESCRIPTION_OPEN_TAG, index + 1)
+        }
+
+        return -1
+    }
+
+    /**
+     * Returns the index behind the tag that closes the top-level description starting at
+     * [start]. Nested descriptions increase the depth; a self-closing top-level description
+     * is its own block.
+     */
+    private fun findDescriptionEnd(content: String, start: Int): Int {
+
+        var depth = 0
+
+        var position = start
+
+        while (position < content.length) {
+
+            val nextStart = findDescriptionStart(content, position)
+
+            val nextEnd = content.indexOf(DESCRIPTION_CLOSE_TAG, position)
+
+            if (nextStart != -1 && (nextEnd == -1 || nextStart < nextEnd)) {
+
+                val tagEnd = findTagEnd(content, nextStart)
+
+                val tag = content.substring(nextStart, tagEnd)
+
+                if (tag.trimEnd().endsWith("/>")) {
+
+                    if (depth == 0)
+                        return tagEnd
+                } else {
+
+                    depth++
+                }
+
+                position = tagEnd
+            } else if (nextEnd != -1) {
+
+                depth--
+
+                if (depth < 0)
+                    break
+
+                position = nextEnd + DESCRIPTION_CLOSE_TAG.length
+
+                if (depth == 0)
+                    return position
+            } else {
+
+                break
+            }
+        }
+
+        throw XMPException(
+            "The XMP packet has an unterminated rdf:Description and cannot be split into " +
+                "main and extended data.",
+            XMPErrorConst.BADXMP
+        )
+    }
+
+    /**
+     * Returns the index behind the `>` that ends the tag starting at [tagStart], ignoring
+     * brackets inside quoted attribute values.
+     */
+    private fun findTagEnd(content: String, tagStart: Int): Int {
+
+        var quote = '\u0000'
+
+        var position = tagStart + 1
+
+        while (position < content.length) {
+
+            val ch = content[position]
+
+            if (quote != '\u0000') {
+
+                if (ch == quote)
+                    quote = '\u0000'
+            } else if (ch == '"' || ch == '\'') {
+
+                quote = ch
+            } else if (ch == '>') {
+
+                return position + 1
+            }
+
+            position++
+        }
+
+        throw XMPException(
+            "The XMP packet has an unterminated tag and cannot be split into main and " +
+                "extended data.",
+            XMPErrorConst.BADXMP
+        )
     }
 
     /**
