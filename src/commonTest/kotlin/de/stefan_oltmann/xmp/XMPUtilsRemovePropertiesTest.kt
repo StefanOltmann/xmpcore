@@ -153,6 +153,11 @@ class XMPUtilsRemovePropertiesTest {
         assertFalse(xmpMeta.doesPropertyExist(XMPConst.NS_TIFF, "Artist"))
 
         assertTrue(xmpMeta.doesPropertyExist(XMPConst.NS_TIFF, "Model"))
+
+        /* The schema of the removed alias target must not stay behind as an empty declaration. */
+        val serialized = XMPMetaFactory.serializeToString(xmpMeta)
+
+        assertFalse(serialized.contains("xmlns:dc"))
     }
 
     private fun parse(properties: String): XMPMeta {

@@ -110,19 +110,7 @@ public object XMPUtils {
                     )
                     )
             ) {
-
-                val parent = propNode.parent
-
-                if (parent != null) {
-
-                    parent.removeChild(propNode)
-
-                    if (parent.options.isSchemaNode() && !parent.hasChildren()) {
-
-                        /* Remove empty schema node */
-                        parent.parent?.removeChild(parent)
-                    }
-                }
+                removePropertyAndEmptySchema(propNode)
             }
         } else if (!schemaNS.isNullOrEmpty()) {
 
@@ -149,7 +137,8 @@ public object XMPUtils {
 
                     val actualProp = findNode(xmp.root, path, false, null)
 
-                    actualProp?.parent?.removeChild(actualProp)
+                    if (actualProp != null)
+                        removePropertyAndEmptySchema(actualProp)
                 }
             }
         } else {
@@ -169,6 +158,21 @@ public object XMPUtils {
                     schemas.remove()
             }
         }
+    }
+
+    /**
+     * Removes one property node and the schema node when that leaves the schema empty.
+     *
+     * @param propNode the property node to remove.
+     */
+    private fun removePropertyAndEmptySchema(propNode: XMPNode) {
+
+        val parent = propNode.parent ?: return
+
+        parent.removeChild(propNode)
+
+        if (parent.options.isSchemaNode() && !parent.hasChildren())
+            parent.parent?.removeChild(parent)
     }
 
     /**
