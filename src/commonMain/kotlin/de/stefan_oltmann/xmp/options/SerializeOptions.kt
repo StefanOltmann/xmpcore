@@ -204,7 +204,8 @@ public class SerializeOptions : Options {
      */
     public fun setPadding(value: Int): SerializeOptions {
 
-        require(value >= 0) { "Padding must not be negative: $value" }
+        if (value < 0)
+            throw XMPException("Padding must not be negative: $value", XMPErrorConst.BADOPTIONS)
 
         return copyOf(padding = value)
     }
@@ -247,7 +248,8 @@ public class SerializeOptions : Options {
      */
     public fun setBaseIndent(value: Int): SerializeOptions {
 
-        require(value >= 0) { "Base indent must not be negative: $value" }
+        if (value < 0)
+            throw XMPException("Base indent must not be negative: $value", XMPErrorConst.BADOPTIONS)
 
         return copyOf(baseIndent = value)
     }

@@ -245,18 +245,19 @@ class XMPSerializeTest {
     }
 
     /**
-     * Negative padding and base indent are rejected.
+     * Negative padding and base indent are rejected with the same exception type as the rest
+     * of the API, so callers only need to catch [XMPException].
      */
     @Test
     fun testSerializeInvalidOptionValues() {
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<XMPException> {
             SerializeOptions().setPadding(-1)
-        }
+        }.let { assertEquals(XMPErrorConst.BADOPTIONS, it.errorCode) }
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<XMPException> {
             SerializeOptions().setBaseIndent(-1)
-        }
+        }.let { assertEquals(XMPErrorConst.BADOPTIONS, it.errorCode) }
     }
 
     /**

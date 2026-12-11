@@ -284,7 +284,12 @@ internal object XMPNodeUtils {
         val strValue = serializeNodeValue(value)
 
         node.value = if (node.options.isQualifier() && XMPConst.XML_LANG == node.name)
-            normalizeLangValue(requireNotNull(strValue))
+            normalizeLangValue(
+                strValue ?: throw XMPException(
+                    "An xml:lang qualifier must have a value.",
+                    XMPErrorConst.BADVALUE
+                )
+            )
         else
             strValue
     }

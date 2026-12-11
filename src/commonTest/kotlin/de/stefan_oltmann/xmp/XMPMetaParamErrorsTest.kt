@@ -232,6 +232,20 @@ class XMPMetaParamErrorsTest {
     }
 
     /**
+     * A null `xml:lang` qualifier value cannot be normalized to a language tag and is rejected
+     * with the API's own exception type.
+     */
+    @Test
+    fun testNullXmlLangQualifierThrowsXmpException() {
+
+        val exception = assertFailsWith<XMPException> {
+            xmpMeta.setProperty(XMPConst.NS_XMP, "p/?xml:lang", null)
+        }
+
+        assertEquals(XMPErrorConst.BADVALUE, exception.errorCode)
+    }
+
+    /**
      * The typed getters reject an empty schema namespace.
      */
     @Test
