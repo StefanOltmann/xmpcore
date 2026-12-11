@@ -1,6 +1,7 @@
 package de.stefan_oltmann.xmp
 
 import de.stefan_oltmann.xmp.internal.XMPErrorConst
+import de.stefan_oltmann.xmp.options.PropertyOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -138,6 +139,56 @@ class XMPPathFactoryTest {
         assertEquals(
             expected = "creators[dc:creator=\"John\"]",
             actual = XMPPathFactory.composeFieldSelector("creators", XMPConst.NS_DC, "creator", "John")
+        )
+    }
+
+    /**
+     * The field value doubles embedded delimiter quotes, so the composed selector stays parseable.
+     */
+    @Test
+    fun testComposeFieldSelectorEscapesDelimiterQuote() {
+
+        val fieldValue = "say \"hi\""
+
+        /* The closing delimiter quote is interpolated, so the raw literal cannot end early. */
+        val quote = '"'
+
+        assertEquals(
+            expected = """creators[dc:name="say ""hi""$quote]""",
+            actual = XMPPathFactory.composeFieldSelector(
+                "creators",
+                XMPConst.NS_DC,
+                "name",
+                fieldValue
+            )
+        )
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        xmpMeta.appendArrayItem(
+            XMPConst.NS_XMP,
+            "creators",
+            PropertyOptions().setArray(true),
+            itemValue = null,
+            itemOptions = PropertyOptions().setStruct(true)
+        )
+        xmpMeta.setStructField(XMPConst.NS_XMP, "creators[1]", XMPConst.NS_DC, "name", fieldValue)
+
+        assertEquals(
+            expected = fieldValue,
+            actual = checkNotNull(
+                xmpMeta.getStructField(
+                    XMPConst.NS_XMP,
+                    XMPPathFactory.composeFieldSelector(
+                        "creators",
+                        XMPConst.NS_DC,
+                        "name",
+                        fieldValue
+                    ),
+                    XMPConst.NS_DC,
+                    "name"
+                )
+            ).getValue()
         )
     }
 
