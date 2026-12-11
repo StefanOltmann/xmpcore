@@ -336,7 +336,7 @@ public class XMPIterator(
 
             val iterator = childrenIterator ?: node.iterateChildren().also { childrenIterator = it }
 
-            var hasNext = iterateChildren(iterator)
+            val hasNext = iterateChildren(iterator)
 
             if (!hasNext && node.hasQualifier() && !options.isOmitQualifiers()) {
 
@@ -344,8 +344,12 @@ public class XMPIterator(
 
                 childrenIterator = null
 
-                hasNext = hasNext()
+                return this.hasNext()
             }
+
+            /* Keep the exhausted state, so a later poll cannot re-enter the whole subtree. */
+            if (!hasNext)
+                state = ITERATE_DONE
 
             return hasNext
         }
@@ -359,7 +363,12 @@ public class XMPIterator(
 
             val iterator = childrenIterator ?: node.iterateQualifier().also { childrenIterator = it }
 
-            return iterateChildren(iterator)
+            val hasNext = iterateChildren(iterator)
+
+            if (!hasNext)
+                state = ITERATE_DONE
+
+            return hasNext
         }
 
         /**
@@ -410,16 +419,20 @@ public class XMPIterator(
              * Create sub iterator for every child, if its the first child
              * visited or the former child is finished
              */
-            if (!subIterator.hasNext() && iterator.hasNext()) {
+            var hasNext = subIterator.hasNext()
+
+            if (!hasNext && iterator.hasNext()) {
 
                 val child = iterator.next()
 
                 index++
 
                 subIterator = NodeIterator(child, path, index)
+
+                hasNext = subIterator.hasNext()
             }
 
-            if (subIterator.hasNext()) {
+            if (hasNext) {
 
                 returnProperty = subIterator.next()
 
