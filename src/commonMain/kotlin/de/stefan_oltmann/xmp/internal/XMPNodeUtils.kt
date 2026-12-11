@@ -301,21 +301,37 @@ internal object XMPNodeUtils {
     @kotlin.jvm.JvmStatic
     fun verifySetOptions(options: PropertyOptions, itemValue: Any?): PropertyOptions {
 
-        if (options.isArrayAltText())
-            options.setArrayAlternate(true)
+        if (options.isSchemaNode())
+            throw XMPException("Toolkit-internal SCHEMA_NODE option is not allowed", XMPErrorConst.BADOPTIONS)
 
-        if (options.isArrayAlternate())
-            options.setArrayOrdered(true)
+        /*
+         * Work on a copy and strip qualifier status bits that the toolkit maintains
+         * automatically on nodes, so copying options from getProperty()/getQualifier()
+         * stays valid without fabricating phantom flags on unqualified nodes.
+         */
+        val managedFlags = PropertyOptions.QUALIFIER or
+            PropertyOptions.HAS_QUALIFIERS or
+            PropertyOptions.HAS_LANGUAGE or
+            PropertyOptions.HAS_TYPE or
+            PropertyOptions.DELETE_EXISTING
 
-        if (options.isArrayOrdered())
-            options.setArray(true)
+        val cleaned = PropertyOptions(options.getOptions() and managedFlags.inv())
 
-        if (options.isCompositeProperty() && itemValue != null && itemValue.toString().isNotEmpty())
+        if (cleaned.isArrayAltText())
+            cleaned.setArrayAlternate(true)
+
+        if (cleaned.isArrayAlternate())
+            cleaned.setArrayOrdered(true)
+
+        if (cleaned.isArrayOrdered())
+            cleaned.setArray(true)
+
+        if (cleaned.isCompositeProperty() && itemValue != null && itemValue.toString().isNotEmpty())
             throw XMPException("Structs and arrays can't have values", XMPErrorConst.BADOPTIONS)
 
-        options.assertConsistency(options.getOptions())
+        cleaned.assertConsistency(cleaned.getOptions())
 
-        return options
+        return cleaned
     }
 
     /**

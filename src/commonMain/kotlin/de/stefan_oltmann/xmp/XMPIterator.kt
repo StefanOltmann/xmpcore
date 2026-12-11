@@ -615,7 +615,7 @@ public class XMPIterator(
                     value
 
                 override fun getOptions(): PropertyOptions =
-                    node.options
+                    PropertyOptions(node.options.getOptions())
 
                 /* The language is not reported */
                 override fun getLanguage(): String? =

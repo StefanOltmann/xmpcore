@@ -138,7 +138,7 @@ public class XMPMeta internal constructor() {
                 value?.toString()
 
             override fun getOptions(): PropertyOptions =
-                propNode.options
+                PropertyOptions(propNode.options.getOptions())
 
             override fun getLanguage(): String? =
                 null
@@ -1034,7 +1034,7 @@ public class XMPMeta internal constructor() {
                     node.value
 
                 override fun getOptions(): PropertyOptions =
-                    node.options
+                    PropertyOptions(node.options.getOptions())
 
                 override fun getLanguage(): String? =
                     node.getQualifier(1).value
