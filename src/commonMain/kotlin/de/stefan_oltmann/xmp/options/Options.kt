@@ -84,8 +84,12 @@ public abstract class Options {
         this.valueBits = options
     }
 
+    /**
+     * Two option collections are equal only within the same option class: the same bit mask
+     * means something different for parsing, serializing and property options.
+     */
     override fun equals(other: Any?): Boolean =
-        getOptions() == (other as? Options)?.getOptions()
+        other != null && this::class == other::class && getOptions() == (other as Options).getOptions()
 
     override fun hashCode(): Int = getOptions()
 

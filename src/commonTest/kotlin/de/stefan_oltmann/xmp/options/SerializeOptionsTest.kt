@@ -7,6 +7,7 @@ import de.stefan_oltmann.xmp.XMPException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -108,5 +109,38 @@ class SerializeOptionsTest {
         assertEquals("\r\n", options.getNewline())
 
         assertTrue(options.getSort())
+    }
+
+    /**
+     * The padding, newline, indent and base indent shape the written output, so they are part
+     * of the value. Options that differ only in one of them must never compare equal.
+     */
+    @Test
+    fun testEqualsIncludesNonBitFields() {
+
+        val plain = SerializeOptions()
+
+        assertFalse(plain == plain.setPadding(10))
+        assertFalse(plain == plain.setNewline("\r\n"))
+        assertFalse(plain == plain.setIndent("\t"))
+        assertFalse(plain == plain.setBaseIndent(3))
+
+        assertEquals(plain, SerializeOptions())
+        assertEquals(plain.setPadding(10), SerializeOptions().setPadding(10))
+        assertEquals(plain.setPadding(10).hashCode(), SerializeOptions().setPadding(10).hashCode())
+    }
+
+    /**
+     * Different option classes never compare equal even when their bit masks are identical,
+     * because their setters produce unrelated kinds of output.
+     */
+    @Test
+    fun testDifferentOptionClassesAreNotEqual() {
+
+        val serializeOptions = SerializeOptions()
+        val propertyOptions = PropertyOptions()
+
+        assertFalse(serializeOptions.equals(propertyOptions))
+        assertFalse(propertyOptions.equals(serializeOptions))
     }
 }

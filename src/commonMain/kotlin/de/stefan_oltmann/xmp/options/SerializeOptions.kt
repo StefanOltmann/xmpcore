@@ -255,6 +255,32 @@ public class SerializeOptions : Options {
     }
 
     /**
+     * Compares all fields that shape the output: the option bits plus padding, newline,
+     * indent and base indent. Two configurations that write different bytes are never equal.
+     */
+    public override fun equals(other: Any?): Boolean =
+        super.equals(other) &&
+            padding == (other as SerializeOptions).padding &&
+            newline == other.newline &&
+            indent == other.indent &&
+            baseIndent == other.baseIndent
+
+    /**
+     * Hashes the same fields that [equals] compares.
+     */
+    public override fun hashCode(): Int {
+
+        var result = super.hashCode()
+
+        result = 31 * result + padding
+        result = 31 * result + newline.hashCode()
+        result = 31 * result + indent.hashCode()
+        result = 31 * result + baseIndent
+
+        return result
+    }
+
+    /**
      * @return Returns copy of this SerializeOptions-object with the same options set.
      */
     public fun clone(): SerializeOptions =
