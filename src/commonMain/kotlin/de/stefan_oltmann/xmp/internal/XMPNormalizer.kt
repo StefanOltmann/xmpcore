@@ -187,16 +187,17 @@ internal object XMPNormalizer {
 
         val date = XmpDate.parse(value) ?: return null
 
-        if (date.year == 0)
+        /*
+         * The repair needs a complete calendar part. A source date that stops after the year
+         * or the month would otherwise fabricate a truncated prefix like "2020" or "2020-05".
+         */
+        if (date.year == 0 || date.day <= 0)
             return null
 
         val builder = StringBuilder(date.year.toString().padStart(4, '0'))
 
-        if (date.month > 0)
-            builder.append('-').append(date.month.toString().padStart(2, '0'))
-
-        if (date.day > 0)
-            builder.append('-').append(date.day.toString().padStart(2, '0'))
+        builder.append('-').append(date.month.toString().padStart(2, '0'))
+        builder.append('-').append(date.day.toString().padStart(2, '0'))
 
         return builder.toString()
     }
@@ -325,6 +326,18 @@ internal object XMPNormalizer {
 
                     currProp.addQualifier(newLang)
                 }
+
+            } else if (currProp.options.isStruct()) {
+
+                /*
+                 * A dc property that belongs to an array but is serialized as a struct is
+                 * contradictory. Rejecting it here keeps the read loud instead of leaving a
+                 * node whose struct and array bits cannot be serialized later.
+                 */
+                throw XMPException(
+                    "The array property ${currProp.name} is serialized as a struct.",
+                    XMPErrorConst.BADXMP
+                )
 
             } else {
 
