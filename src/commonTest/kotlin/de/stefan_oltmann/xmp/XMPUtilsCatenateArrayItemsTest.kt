@@ -203,6 +203,45 @@ class XMPUtilsCatenateArrayItemsTest {
         )
     }
 
+    /**
+     * Empty items and items with edge spaces survive the round trip.
+     */
+    @Test
+    fun testRoundTripKeepsEdgeSpacesAndEmptyItems() {
+
+        val values = listOf(" leading", "trailing ", "", " ", "a,b")
+
+        val source = XMPMetaFactory.create()
+
+        for (value in values) {
+            source.appendArrayItem(
+                XMPConst.NS_DC,
+                "subject",
+                PropertyOptions().setArray(true),
+                value
+            )
+        }
+
+        val catenated = XMPUtils.catenateArrayItems(source, XMPConst.NS_DC, "subject", null, null, false)
+
+        val target = XMPMetaFactory.create()
+
+        XMPUtils.separateArrayItems(
+            target,
+            XMPConst.NS_DC,
+            "subject",
+            catenated,
+            PropertyOptions().setArray(true),
+            false
+        )
+
+        assertEquals(
+            values,
+            (1..target.countArrayItems(XMPConst.NS_DC, "subject"))
+                .mapNotNull { target.getArrayItem(XMPConst.NS_DC, "subject", it)?.getValue() }
+        )
+    }
+
     private fun createItems(vararg values: String): XMPMeta {
 
         val xmpMeta = XMPMetaFactory.create()

@@ -1072,6 +1072,12 @@ public object XMPUtils {
 
         val value = item ?: ""
 
+        /* An empty value and values with an edge space need quoting to survive the
+         * comma/space trimming of the separate step. */
+        val needsQuotes = value.isEmpty() ||
+            classifyCharacter(value.first()) == UCK_SPACE ||
+            classifyCharacter(value.last()) == UCK_SPACE
+
         var prevSpace = false
 
         /* See if there are any separators in the value, stopping at the first occurrence.
@@ -1104,7 +1110,7 @@ public object XMPUtils {
             i++
         }
 
-        if (i < value.length) {
+        if (i < value.length || needsQuotes) {
 
             /* Create a quoted copy, doubling any internal quotes that match the outer
              * ones. Rescan the front of the string for quotes. */
