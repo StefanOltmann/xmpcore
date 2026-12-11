@@ -605,7 +605,7 @@ internal object XMPNodeUtils {
                 arrayNode.removeChild(index)
                 arrayNode.addChild(1, child)
 
-                if (index == 2)
+                if (index == 2 && arrayNode.getChildrenLength() == 2)
                     arrayNode.getChild(2).value = child.value
 
                 break

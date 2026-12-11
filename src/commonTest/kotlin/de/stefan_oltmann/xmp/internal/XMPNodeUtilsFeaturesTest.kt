@@ -272,8 +272,8 @@ class XMPNodeUtilsFeaturesTest {
     }
 
     /**
-     * [XMPNodeUtils.normalizeLangArray] moves the x-default item to the front
-     * and copies its value to the item it displaced.
+     * [XMPNodeUtils.normalizeLangArray] moves the x-default item to the front and keeps the
+     * displaced item's value in an array with more than two items.
      */
     @Test
     fun testNormalizeLangArrayMovesXDefaultToFront() {
@@ -288,9 +288,27 @@ class XMPNodeUtilsFeaturesTest {
 
         assertEquals("x-default", array.getChild(1).getQualifier(1).value)
         assertEquals("Default", array.getChild(1).value)
-        /* The displaced former first item gets the x-default value. */
-        assertEquals("Default", array.getChild(2).value)
+        /* A longer array keeps the displaced item's own value. */
+        assertEquals("Deutsch", array.getChild(2).value)
         assertEquals("fr", array.getChild(3).getQualifier(1).value)
+    }
+
+    /**
+     * [XMPNodeUtils.normalizeLangArray] equalizes the two items of a single value array.
+     */
+    @Test
+    fun testNormalizeLangArrayEqualizesTwoItemArray() {
+
+        val array = langArray(
+            langItem("de", "Deutsch"),
+            langItem("x-default", "Default")
+        )
+
+        XMPNodeUtils.normalizeLangArray(array)
+
+        assertEquals("x-default", array.getChild(1).getQualifier(1).value)
+        assertEquals("Default", array.getChild(1).value)
+        assertEquals("Default", array.getChild(2).value)
     }
 
     /**
