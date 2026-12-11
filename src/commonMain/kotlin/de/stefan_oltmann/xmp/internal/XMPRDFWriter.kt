@@ -751,7 +751,7 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
             sb.append("xmlns:")
             sb.append(actualPrefix)
             sb.append("=\"")
-            sb.append(requireNotNull(actualNamespace))
+            appendNodeValue(sb, requireNotNull(actualNamespace), true)
             sb.append('"')
 
             usedPrefixes.add(actualPrefix)
