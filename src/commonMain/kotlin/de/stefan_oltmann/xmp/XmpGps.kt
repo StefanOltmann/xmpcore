@@ -234,33 +234,28 @@ public data class XmpGps(
         }
 
         /**
-         * Renders the minute value given as its count of ten-thousandths with the JVM's double
-         * rendering rules: at least one fraction digit, plain notation from 0.001, exponent
-         * notation below. Rendering from the integer avoids the platform differences of
-         * [Double.toString] - Kotlin/JS and Kotlin/Wasm would produce other bytes - because
-         * the value is written into files.
+         * Renders the minute value given as its count of ten-thousandths as a plain decimal
+         * with at least one fraction digit, so the value stays valid DDM and survives parsing.
+         * Rendering from the integer avoids the platform differences of [Double.toString] -
+         * Kotlin/JS and Kotlin/Wasm would produce other bytes - because the value is written
+         * into files.
          */
         @Suppress("MagicNumber")
-        private fun renderMinutes(minuteTenThousandths: Int): String = when {
+        private fun renderMinutes(minuteTenThousandths: Int): String {
 
-            minuteTenThousandths == 0 -> "0.0"
+            if (minuteTenThousandths == 0)
+                return "0.0"
 
-            /* Values below 0.001 render in exponent notation like the JVM does. */
-            minuteTenThousandths < 10 -> "$minuteTenThousandths.0E-4"
+            val wholeMinutes = minuteTenThousandths / 10_000
 
-            else -> {
+            val fractionDigits = (minuteTenThousandths % 10_000)
+                .toString()
+                .padStart(4, '0')
+                .trimEnd('0')
 
-                val wholeMinutes = minuteTenThousandths / 10_000
+            val fractionText = fractionDigits.ifEmpty { "0" }
 
-                val fractionDigits = (minuteTenThousandths % 10_000)
-                    .toString()
-                    .padStart(4, '0')
-                    .trimEnd('0')
-
-                val fractionText = fractionDigits.ifEmpty { "0" }
-
-                "$wholeMinutes.$fractionText"
-            }
+            return "$wholeMinutes.$fractionText"
         }
     }
 }
