@@ -51,6 +51,30 @@ class XMPMetaLocalizedTextTest {
     }
 
     /**
+     * An empty generic language means "no generic language", so the specific language item is
+     * created instead of overwriting the x-default item.
+     */
+    @Test
+    fun testSetLocalizedTextWithEmptyGenericLanguageAddsSpecificItem() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        xmpMeta.setTitle("Hello")
+        xmpMeta.setLocalizedText(XMPConst.NS_DC, "title", "", "de", "Hallo")
+
+        val xDefault = checkNotNull(
+            xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, XMPConst.X_DEFAULT)
+        )
+
+        assertEquals(2, xmpMeta.countArrayItems(XMPConst.NS_DC, "title"))
+        assertEquals(
+            expected = "Hallo",
+            actual = checkNotNull(xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "de")).getValue()
+        )
+        assertEquals(expected = "Hallo", actual = xDefault.getValue())
+    }
+
+    /**
      * The description array created by [XMPMeta.setDescription] is readable via
      * [XMPMeta.getLocalizedText].
      */
@@ -381,6 +405,23 @@ class XMPMetaLocalizedTextTest {
 
         assertFailsWith<XMPException> {
             xmpMeta.setLocalizedText(XMPConst.NS_DC, "title", null, "", "value")
+        }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
+    }
+
+    /**
+     * A specific language that normalizes to nothing is rejected like an empty one.
+     */
+    @Test
+    fun testBlankSpecificLanguageThrows() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        assertFailsWith<XMPException> {
+            xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "  ")
+        }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
+
+        assertFailsWith<XMPException> {
+            xmpMeta.setLocalizedText(XMPConst.NS_DC, "title", null, "  ", "value")
         }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
     }
 

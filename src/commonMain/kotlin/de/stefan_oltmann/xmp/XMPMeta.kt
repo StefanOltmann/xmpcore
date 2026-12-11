@@ -1010,11 +1010,11 @@ public class XMPMeta internal constructor() {
         if (altTextName.isEmpty())
             throw XMPException(XMPErrorConst.EMPTY_ARRAY_NAME_TEXT, XMPErrorConst.BADPARAM)
 
-        if (specificLang.isEmpty())
-            throw XMPException("Empty specific language", XMPErrorConst.BADPARAM)
-
-        val normalizedGenericLang = genericLang?.let { normalizeLangValue(it) }
+        val normalizedGenericLang = genericLang?.let { normalizeLangValue(it) }?.takeIf { it.isNotEmpty() }
         val normalizedSpecificLang = normalizeLangValue(specificLang)
+
+        if (normalizedSpecificLang.isEmpty())
+            throw XMPException("Empty specific language", XMPErrorConst.BADPARAM)
 
         val arrayPath = expandXPath(schemaNS, altTextName)
 
@@ -1090,11 +1090,11 @@ public class XMPMeta internal constructor() {
         if (altTextName.isEmpty())
             throw XMPException(XMPErrorConst.EMPTY_ARRAY_NAME_TEXT, XMPErrorConst.BADPARAM)
 
-        if (specificLang.isEmpty())
-            throw XMPException("Empty specific language", XMPErrorConst.BADPARAM)
-
-        val normalizedGenericLang = genericLang?.let { normalizeLangValue(it) }
+        val normalizedGenericLang = genericLang?.let { normalizeLangValue(it) }?.takeIf { it.isNotEmpty() }
         val normalizedSpecificLang = normalizeLangValue(specificLang)
+
+        if (normalizedSpecificLang.isEmpty())
+            throw XMPException("Empty specific language", XMPErrorConst.BADPARAM)
 
         val arrayPath = expandXPath(schemaNS, altTextName)
 
