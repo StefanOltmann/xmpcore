@@ -41,6 +41,9 @@ import de.stefan_oltmann.xmp.options.PropertyOptions
  * This class represents the set of XMP metadata as a DOM representation. It has methods to read and
  * modify all kinds of properties, create an iterator over all properties and serialize the metadata
  * to a String.
+ *
+ * The methods for commonly used fields, like the rating, the keywords or the face regions, are
+ * convenience additions that are not part of the standard XMP Core API.
  */
 @Suppress("TooManyFunctions", "LargeClass")
 public class XMPMeta internal constructor() {
@@ -93,11 +96,6 @@ public class XMPMeta internal constructor() {
 
         return XMPSchemaRegistry.registerNamespace(namespaceURI, suggestedPrefix)
     }
-
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Basic property manipulation functions
-     */
 
     /**
      * The property value getter-methods all take a property specification: the first two parameters
@@ -324,11 +322,6 @@ public class XMPMeta internal constructor() {
 
         return getProperty(schemaNS, qualPath)
     }
-
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Functions for setting property values
-     */
 
     /**
      * The property value `setters` all take a property specification, their
@@ -711,12 +704,6 @@ public class XMPMeta internal constructor() {
         setProperty(schemaNS, qualPath, qualValue, options)
     }
 
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Functions for deleting and detecting properties.
-     * These should be obvious from the descriptions of the getters and setters.
-     */
-
     /**
      * Deletes the given XMP subtree rooted at the given property.
      * It is not an error if the property does not exist.
@@ -952,11 +939,6 @@ public class XMPMeta internal constructor() {
 
         return doesPropertyExist(schemaNS, propName + path)
     }
-
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Specialized Get and Set functions
-     */
 
     /**
      * These functions provide convenient support for localized text properties, including a number
@@ -1274,11 +1256,6 @@ public class XMPMeta internal constructor() {
             appendLangItem(arrayNode, XMPConst.X_DEFAULT, itemValue)
     }
 
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Functions accessing properties as binary values.
-     */
-
     /**
      * These are very similar to `getProperty()` and `SetProperty()` above,
      * but the value is returned or provided in a literal form instead of as a UTF-8 string.
@@ -1566,12 +1543,6 @@ public class XMPMeta internal constructor() {
      */
     public fun normalize(options: ParseOptions): XMPMeta =
         normalize(this, options)
-
-    /*
-     * Convenience methods for commonly used fields
-     *
-     * Note that these are not standard API for XMP Core.
-     */
 
     /**
      * Returns exif:DateTimeOriginal, the moment the picture was originally taken, parsed
@@ -2152,8 +2123,15 @@ public class XMPMeta internal constructor() {
 
             val schemaNode = XMPNodeUtils.findSchemaNode(root, XMPConst.NS_MWG_RS, true)
 
-            if (schemaNode != null)
+            if (schemaNode != null) {
+
+                /*
+                 * The schema carries content now: left implicit, a failing path lookup would
+                 * delete it again together with the regions (see XMPNodeUtils.findNode).
+                 */
+                schemaNode.isImplicit = false
                 schemaNode.addChild(previousRegions)
+            }
 
             return
         }
@@ -2313,10 +2291,6 @@ public class XMPMeta internal constructor() {
             country = country
         )
     }
-
-    /*
-     * Remove old location informations and set them to the specified.
-     */
 
     /**
      * Removes all location information and writes them to the specified value.

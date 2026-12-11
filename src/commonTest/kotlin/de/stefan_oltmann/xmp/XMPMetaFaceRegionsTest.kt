@@ -2,6 +2,7 @@ package de.stefan_oltmann.xmp
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -490,5 +491,56 @@ class XMPMetaFaceRegionsTest {
         val serialized = XMPMetaFactory.serializeToString(xmpMeta)
 
         assertTrue(serialized.contains("Doggy"))
+    }
+
+    /**
+     * A path lookup that fails right after the faces were cleared is read-only: the regions of
+     * other types that the clearing kept survive it, also when no successful lookup preceded it.
+     */
+    @Test
+    fun testThrowingLookupAfterClearingFacesKeepsNonFaceRegions() {
+
+        /* language=XML */
+        val testXmp = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
+                  xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#">
+                <mwg-rs:Regions rdf:parseType="Resource">
+                  <mwg-rs:RegionList>
+                    <rdf:Bag>
+                      <rdf:li>
+                        <rdf:Description mwg-rs:Name="Doggy" mwg-rs:Type="Pet">
+                          <mwg-rs:Area stArea:x="0.2" stArea:y="0.3" stArea:w="0.03" stArea:h="0.05"/>
+                        </rdf:Description>
+                      </rdf:li>
+                      <rdf:li>
+                        <rdf:Description mwg-rs:Name="Anna" mwg-rs:Type="Face">
+                          <mwg-rs:Area stArea:x="0.1" stArea:y="0.2" stArea:w="0.3" stArea:h="0.4"/>
+                        </rdf:Description>
+                      </rdf:li>
+                    </rdf:Bag>
+                  </mwg-rs:RegionList>
+                </mwg-rs:Regions>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(testXmp)
+
+        xmpMeta.setFaceRegions(emptyList(), 1500, 1000)
+
+        /* The path indexes the Regions struct like an array and fails halfway through it. */
+        assertFailsWith<XMPException> {
+            xmpMeta.getPropertyString(XMPConst.NS_MWG_RS, "Regions[1]")
+        }
+
+        assertEquals(
+            expected = "Doggy",
+            actual = xmpMeta.getPropertyString(
+                XMPConst.NS_MWG_RS,
+                "${XMPConst.XMP_MWG_RS_REGION_LIST}[1]/mwg-rs:Name"
+            )
+        )
     }
 }

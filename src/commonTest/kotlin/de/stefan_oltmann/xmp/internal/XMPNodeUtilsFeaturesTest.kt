@@ -511,6 +511,33 @@ class XMPNodeUtilsFeaturesTest {
     }
 
     /**
+     * A failing lookup that may not create nodes removes nothing that existed before, not even a
+     * schema node that still carries the implicit flag.
+     */
+    @Test
+    fun testFindNodeWithoutCreationKeepsExistingNodesOnError() {
+
+        val root = XMPNode("root", null)
+        val schema = XMPNode(XMPConst.NS_XMP, "xmp:", PropertyOptions().setSchemaNode(true))
+        val property = XMPNode("xmp:Rating", "3")
+
+        root.addChild(schema)
+        schema.addChild(property)
+        schema.isImplicit = true
+
+        val path = XMPPathParser.expandXPath(XMPConst.NS_XMP, "xmp:Rating[1]")
+
+        val ex = assertFailsWith<XMPException> {
+            XMPNodeUtils.findNode(root, path, false, null)
+        }
+
+        assertEquals(XMPErrorConst.BADXPATH, ex.errorCode)
+
+        assertSame(schema, root.findChildByName(XMPConst.NS_XMP))
+        assertEquals("3", property.value)
+    }
+
+    /**
      * Creates an alt-text array node with the given language items.
      */
     private fun langArray(vararg items: XMPNode): XMPNode {

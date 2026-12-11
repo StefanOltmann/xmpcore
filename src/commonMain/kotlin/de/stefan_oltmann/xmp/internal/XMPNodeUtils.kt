@@ -228,8 +228,11 @@ internal object XMPNodeUtils {
 
         } catch (ex: XMPException) {
 
-            /* If new notes have been created prior to the error, delete them */
-            if (rootImplicitNode != null)
+            /*
+             * If new nodes have been created prior to the error, delete them. Without creation
+             * an implicit node existed before the lookup, so nothing may be deleted.
+             */
+            if (createNodes && rootImplicitNode != null)
                 deleteNode(rootImplicitNode)
 
             throw ex
