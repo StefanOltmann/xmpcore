@@ -470,14 +470,17 @@ internal object ExtendedXmpCodec {
     /**
      * Removes a stale `xmpNote:HasExtendedXMP` reference from the packet. Empty
      * `rdf:Description` wrappers of a removed reference are legal RDF and remain. The
-     * attribute-form pattern is only rewritten inside a start tag, where an attribute can
-     * legally appear; the same character sequence inside an element's text content is
-     * user data, because quotes are not escaped there, and survives untouched.
+     * attribute-form pattern is only rewritten at an attribute-name position inside a start
+     * tag; the same character sequence inside an element's text content or an attribute value
+     * is user data, because quotes are not escaped there, and survives untouched.
      */
     private fun removeStaleExtendedXmpReference(packet: String): String {
 
         val withoutAttributeReference = staleAttributeReferenceRegex.replace(packet) { match ->
-            if (isInsideStartTag(packet, match.range.first)) "" else match.value
+            val position = match.range.first
+
+            if (isInsideStartTag(packet, position) && isAtAttributeNamePosition(packet, position))
+                "" else match.value
         }
 
         return staleElementReferenceRegex.replace(withoutAttributeReference, "")
@@ -498,6 +501,66 @@ internal object ExtendedXmpCodec {
         val closeIndex = packet.indexOf('>', tagStart + 1)
 
         return closeIndex == -1 || closeIndex >= position
+    }
+
+    /**
+     * Checks whether a position sits at the name of an attribute. A match inside an attribute
+     * value is user data: the value may not contain its surrounding quote character, but it
+     * may contain the other one literally. The preceding non-space character must therefore
+     * end the tag name or close the previous attribute's value, and no quote may be open at
+     * the position.
+     */
+    private fun isAtAttributeNamePosition(packet: String, position: Int): Boolean {
+
+        val tagStart = packet.lastIndexOf('<', position - 1)
+
+        if (tagStart < 0)
+            return false
+
+        var openQuote: Char? = null
+        var index = tagStart + 1
+
+        while (index < position) {
+
+            val character = packet[index]
+
+            if (openQuote == null) {
+                if (character == '"' || character == '\'')
+                    openQuote = character
+            } else if (character == openQuote) {
+                openQuote = null
+            }
+
+            index++
+        }
+
+        if (openQuote != null)
+            return false
+
+        var previous = position - 1
+
+        while (previous > tagStart && packet[previous].isWhitespace())
+            previous--
+
+        if (previous == tagStart)
+            return false
+
+        if (packet[previous] == '"' || packet[previous] == '\'')
+            return true
+
+        var tagNameEnd = tagStart + 1
+
+        while (tagNameEnd < position) {
+
+            val character = packet[tagNameEnd]
+
+            if (character.isWhitespace() || character == '>' || character == '/')
+                break
+
+            tagNameEnd++
+        }
+
+        return previous == tagNameEnd - 1
     }
 
     /**

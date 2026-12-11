@@ -335,6 +335,43 @@ class XMPMetaExtendedXmpTest {
     }
 
     /**
+     * A single-quoted marker text in a property value is user data as well. Compact
+     * serialization writes unqualified simple values as attributes, where single quotes stay
+     * literal, so the stale-reference removal must not mistake the text for an attribute.
+     */
+    @Test
+    fun testPartitionKeepsSingleQuotedMarkerTextInAttributeValue() {
+
+        val descriptions = listOf(
+            """xmpNote:HasExtendedXMP='0123456789ABCDEF0123456789ABCDEF' after""",
+            """before xmpNote:HasExtendedXMP='0123456789ABCDEF0123456789ABCDEF' after"""
+        )
+
+        for (description in descriptions) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            xmpMeta.setProperty(XMPConst.NS_DC, "source", description)
+
+            val packet = XMPMetaFactory.serializeToString(xmpMeta, SerializeOptions())
+
+            assertTrue(packet.contains(description))
+
+            val partition = XMPMetaFactory.partitionPacket(
+                packet,
+                maxMainPacketBytes,
+                maxExtendedChunkBytes
+            )
+
+            assertTrue(partition.extendedChunks.isEmpty())
+
+            val reparsed = XMPMetaFactory.parseFromString(partition.mainPacket)
+
+            assertEquals(description, reparsed.getPropertyString(XMPConst.NS_DC, "source"))
+        }
+    }
+
+    /**
      * In-place editing padding carries no information and must not push an otherwise small
      * packet over the size limit. The canonical line break before the packet terminator
      * survives the collapsing of the padding.
