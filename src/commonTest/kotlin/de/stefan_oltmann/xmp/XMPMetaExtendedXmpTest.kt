@@ -18,22 +18,11 @@ import kotlin.test.assertTrue
  */
 class XMPMetaExtendedXmpTest {
 
-    private val maxMainPacketBytes = 600
+    private val maxMainPacketBytes = ExtendedXmpTestPackets.MAX_MAIN_PACKET_BYTES
 
-    private val maxExtendedChunkBytes = 200
+    private val maxExtendedChunkBytes = ExtendedXmpTestPackets.MAX_EXTENDED_CHUNK_BYTES
 
-    /**
-     * The registered schema namespaces of the test packet, so the serializer writes one
-     * `rdf:Description` block per schema and the partitioner can keep some and move others.
-     */
-    private val schemaNamespaces = listOf(
-        XMPConst.NS_DC,
-        XMPConst.NS_XMP,
-        XMPConst.NS_EXIF,
-        XMPConst.NS_TIFF,
-        XMPConst.NS_PHOTOSHOP,
-        XMPConst.NS_IPTC_CORE
-    )
+    private val schemaNamespaces = ExtendedXmpTestPackets.schemaNamespaces
 
     /**
      * A packet that fits into the size limit needs no extended chunks and is returned with
@@ -626,20 +615,8 @@ class XMPMetaExtendedXmpTest {
     /**
      * Builds a packet with the given number of schema blocks and properties per schema.
      */
-    private fun createPacket(schemaCount: Int, propertiesPerSchema: Int): String {
-
-        val xmpMeta = XMPMetaFactory.create()
-
-        for (schemaIndex in 0 until schemaCount)
-            for (propertyIndex in 0 until propertiesPerSchema)
-                xmpMeta.setProperty(
-                    schemaNamespaces[schemaIndex],
-                    "testProperty$propertyIndex",
-                    "value-$schemaIndex-$propertyIndex-with-some-length"
-                )
-
-        return XMPMetaFactory.serializeToString(xmpMeta, SerializeOptions())
-    }
+    private fun createPacket(schemaCount: Int, propertiesPerSchema: Int): String =
+        ExtendedXmpTestPackets.createPacket(schemaCount, propertiesPerSchema)
 
     /**
      * Builds an oversized packet whose `exif:Flash` struct has a simple attribute field and
@@ -684,47 +661,20 @@ class XMPMetaExtendedXmpTest {
     /**
      * Builds a main packet that references extended data through the element form.
      */
-    private fun createMainPacketWithReference(guid: String): String = """
-        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-          <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
-            <dc:title>Titel</dc:title>
-          </rdf:Description>
-          <rdf:Description rdf:about="" xmlns:xmpNote="http://ns.adobe.com/xmp/note/">
-            <xmpNote:HasExtendedXMP>$guid</xmpNote:HasExtendedXMP>
-          </rdf:Description>
-        </rdf:RDF>
-    """.trimIndent()
+    private fun createMainPacketWithReference(guid: String): String =
+        ExtendedXmpTestPackets.createMainPacketWithReference(guid)
 
     /**
      * Verifies that every property of the test packet is readable with its original value.
      */
-    private fun assertAllPropertiesPresent(xmpMeta: XMPMeta, schemaCount: Int, propertiesPerSchema: Int) {
-
-        for (schemaIndex in 0 until schemaCount) {
-
-            val namespace = schemaNamespaces[schemaIndex]
-
-            for (propertyIndex in 0 until propertiesPerSchema) {
-
-                assertEquals(
-                    expected = "value-$schemaIndex-$propertyIndex-with-some-length",
-                    actual = xmpMeta.getPropertyString(namespace, "testProperty$propertyIndex"),
-                    message = "schema $schemaIndex, property $propertyIndex"
-                )
-            }
-        }
-    }
+    private fun assertAllPropertiesPresent(xmpMeta: XMPMeta, schemaCount: Int, propertiesPerSchema: Int): Unit =
+        ExtendedXmpTestPackets.assertAllPropertiesPresent(xmpMeta, schemaCount, propertiesPerSchema)
 
     /**
      * Extracts the GUID of the `xmpNote:HasExtendedXMP` reference of the main packet.
      */
-    private fun findReferenceGuid(mainPacket: String): String {
-
-        val match = Regex("<xmpNote:HasExtendedXMP>([0-9A-Fa-f]{32})</xmpNote:HasExtendedXMP>")
-            .find(mainPacket)
-
-        return requireNotNull(match?.groupValues?.get(1)) { "No reference found in main packet" }
-    }
+    private fun findReferenceGuid(mainPacket: String): String =
+        ExtendedXmpTestPackets.findReferenceGuid(mainPacket)
 
     /**
      * Reads the big-endian total length field of a chunk.

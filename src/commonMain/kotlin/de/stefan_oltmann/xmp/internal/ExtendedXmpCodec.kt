@@ -3,6 +3,19 @@ package de.stefan_oltmann.xmp.internal
 import de.stefan_oltmann.xmp.XMPConst
 import de.stefan_oltmann.xmp.XMPException
 import de.stefan_oltmann.xmp.XmpPacketPartition
+import nl.adaptivity.xmlutil.dom.NodeConsts
+import nl.adaptivity.xmlutil.dom2.Element
+import nl.adaptivity.xmlutil.dom2.Node
+import nl.adaptivity.xmlutil.dom2.Text
+import nl.adaptivity.xmlutil.dom2.attributes
+import nl.adaptivity.xmlutil.dom2.childNodes
+import nl.adaptivity.xmlutil.dom2.data
+import nl.adaptivity.xmlutil.dom2.length
+import nl.adaptivity.xmlutil.dom2.localName
+import nl.adaptivity.xmlutil.dom2.namespaceURI
+import nl.adaptivity.xmlutil.dom2.nodeType
+import nl.adaptivity.xmlutil.dom2.prefix
+import nl.adaptivity.xmlutil.dom2.value
 
 /**
  * Implements the Adobe extended XMP scheme: oversized XMP packets are split into a main
@@ -60,20 +73,17 @@ internal object ExtendedXmpCodec {
 
     private const val PACKET_END_MARKER = "<?xpacket end="
 
-    /*
-     * The attribute and element serialization forms of the reference, both for reading the
-     * GUID of an existing packet and for removing stale references before writing.
+    /**
+     * The local name of the property that references an extended XMP packet. The prefix is
+     * resolved through the document's namespace declarations, because any prefix bound to
+     * [XMPConst.NS_XMP_NOTE] may be used.
      */
-    private val attributeReferenceRegex =
-        Regex("""xmpNote:HasExtendedXMP\s*=\s*["']([0-9A-Fa-f]{32})["']""")
+    private const val HAS_EXTENDED_XMP = "HasExtendedXMP"
 
-    private val elementReferenceRegex =
-        Regex("""<xmpNote:HasExtendedXMP>\s*([0-9A-Fa-f]{32})\s*</xmpNote:HasExtendedXMP>""")
-
-    private val staleAttributeReferenceRegex = Regex("""xmpNote:HasExtendedXMP\s*=\s*["'][^"']*["']""")
-
-    private val staleElementReferenceRegex =
-        Regex("""<xmpNote:HasExtendedXMP>\s*[0-9A-Fa-f]{32}\s*</xmpNote:HasExtendedXMP>""")
+    /**
+     * The GUID of an extended XMP packet is a 32-character hexadecimal string.
+     */
+    private val GUID_REGEX = Regex("[0-9A-Fa-f]{32}")
 
     /**
      * Splits the given packet when it exceeds [maxMainPacketBytes]. The packet terminator
@@ -115,7 +125,9 @@ internal object ExtendedXmpCodec {
                 XMPErrorConst.BADPARAM
             )
 
-        val withoutStaleReference = removeStaleExtendedXmpReference(packet)
+        val references = findExtendedXmpReferences(packet)
+
+        val withoutStaleReference = removeStaleExtendedXmpReference(packet, references)
 
         val canonicalPacket = ensureTerminatorOnOwnLine(withoutStaleReference)
 
@@ -145,7 +157,9 @@ internal object ExtendedXmpCodec {
      */
     fun merge(mainPacket: String, extendedChunks: List<ByteArray>): String {
 
-        val guid = findExtendedXmpGuid(mainPacket) ?: return mainPacket
+        val references = findExtendedXmpReferences(mainPacket)
+
+        val guid = resolveExtendedXmpGuid(references) ?: return mainPacket
 
         if (extendedChunks.isEmpty())
             throw XMPException(
@@ -153,12 +167,8 @@ internal object ExtendedXmpCodec {
                 XMPErrorConst.BADXMP
             )
 
-        val fragments = extendedChunks.map { chunk -> decodeChunk(chunk) }
-
         /* Chunks of a foreign GUID belong to another packet and are ignored. */
-        val matchingFragments = fragments.filter { fragment ->
-            fragment.guid.equals(guid, ignoreCase = true)
-        }
+        val matchingFragments = extendedChunks.mapNotNull { chunk -> decodeChunk(chunk, guid) }
 
         if (matchingFragments.isEmpty())
             throw XMPException(
@@ -171,11 +181,11 @@ internal object ExtendedXmpCodec {
 
         val mergedPacket = injectExtendedDescriptions(
             mainPacket,
-            extendedBytes.decodeToString(),
+            decodeExtendedData(extendedBytes, guid),
             guid
         )
 
-        return removeStaleExtendedXmpReference(mergedPacket)
+        return removeStaleExtendedXmpReference(mergedPacket, references)
     }
 
     /**
@@ -334,10 +344,29 @@ internal object ExtendedXmpCodec {
     /**
      * Decodes one chunk: signature, GUID, total length of the complete extended data, the
      * offset of this chunk inside that data and the data slice itself.
+     *
+     * The GUID sits at a fixed offset, so it is read before the rest of the header is
+     * validated. Chunks of a foreign GUID are skipped without ever validating their data,
+     * because they belong to another packet and cannot corrupt this one.
+     *
+     * @return Returns the decoded fragment, or null if the chunk belongs to another GUID.
      */
-    private fun decodeChunk(chunk: ByteArray): ExtendedXmpFragment {
+    private fun decodeChunk(chunk: ByteArray, expectedGuid: String): ExtendedXmpFragment? {
 
         val signatureBytes = CHUNK_SIGNATURE.encodeToByteArray()
+
+        val guidEnd = signatureBytes.size + GUID_LENGTH
+
+        if (chunk.size < guidEnd)
+            throw XMPException(
+                "Invalid extended XMP chunk: truncated header.",
+                XMPErrorConst.BADXMP
+            )
+
+        val guid = chunk.decodeToString(signatureBytes.size, guidEnd)
+
+        if (!guid.equals(expectedGuid, ignoreCase = true))
+            return null
 
         if (chunk.size < CHUNK_HEADER_BYTES || !chunk.startsWith(signatureBytes))
             throw XMPException(
@@ -345,22 +374,27 @@ internal object ExtendedXmpCodec {
                 XMPErrorConst.BADXMP
             )
 
-        var index = signatureBytes.size
+        val totalLength = readIntBE(chunk, guidEnd)
 
-        val guidEnd = index + GUID_LENGTH
-
-        val guid = chunk.decodeToString(index, guidEnd)
-
-        index = guidEnd
-
-        val totalLength = readIntBE(chunk, index)
-
-        index += TOTAL_LENGTH_BYTES
-
-        val offset = readIntBE(chunk, index)
+        val offset = readIntBE(chunk, guidEnd + TOTAL_LENGTH_BYTES)
 
         return ExtendedXmpFragment(guid, totalLength, offset, chunk.copyOfRange(CHUNK_HEADER_BYTES, chunk.size))
     }
+
+    /**
+     * Decodes the assembled extended data, which is UTF-8 by specification. Invalid sequences
+     * fail the merge instead of turning into U+FFFD and silently corrupting property values.
+     */
+    private fun decodeExtendedData(extendedBytes: ByteArray, guid: String): String =
+        try {
+            extendedBytes.decodeToString(throwOnInvalidSequence = true)
+        } catch (ex: CharacterCodingException) {
+            throw XMPException(
+                "The extended XMP data referenced by GUID $guid is not valid UTF-8.",
+                XMPErrorConst.BADXMP,
+                ex
+            )
+        }
 
     /**
      * Sorts the fragments by offset and verifies that the assembly is contiguous, complete
@@ -468,22 +502,49 @@ internal object ExtendedXmpCodec {
     }
 
     /**
-     * Removes a stale `xmpNote:HasExtendedXMP` reference from the packet. Empty
+     * Removes the `HasExtendedXMP` references of the given namespaces from the packet. Empty
      * `rdf:Description` wrappers of a removed reference are legal RDF and remain. The
      * attribute-form pattern is only rewritten at an attribute-name position inside a start
      * tag; the same character sequence inside an element's text content or an attribute value
      * is user data, because quotes are not escaped there, and survives untouched.
+     *
+     * @param packet the serialized packet to clean.
+     * @param references the references found in the packet; their prefixes select the
+     * namespace-prefixed forms to remove.
      */
-    private fun removeStaleExtendedXmpReference(packet: String): String {
+    private fun removeStaleExtendedXmpReference(
+        packet: String,
+        references: List<ExtendedXmpReference>
+    ): String {
 
-        val withoutAttributeReference = staleAttributeReferenceRegex.replace(packet) { match ->
-            val position = match.range.first
+        if (references.isEmpty())
+            return packet
 
-            if (isInsideStartTag(packet, position) && isAtAttributeNamePosition(packet, position))
-                "" else match.value
+        var result = packet
+
+        for (prefix in references.mapNotNull { reference -> reference.prefix }.toSet()) {
+
+            val referenceName = Regex.escape(prefix) + ":" + HAS_EXTENDED_XMP
+
+            val attributeRegex = Regex("""$referenceName\s*=\s*["'][^"']*["']""")
+
+            result = attributeRegex.replace(result) { match ->
+                val position = match.range.first
+
+                if (isInsideStartTag(result, position) && isAtAttributeNamePosition(result, position))
+                    "" else match.value
+            }
         }
 
-        return staleElementReferenceRegex.replace(withoutAttributeReference, "")
+        for (prefix in references.map { reference -> reference.prefix }.toSet()) {
+
+            val referenceName = if (prefix == null) HAS_EXTENDED_XMP
+            else Regex.escape(prefix) + ":" + HAS_EXTENDED_XMP
+
+            result = Regex("<$referenceName(?:\\s[^>]*)?>[^<]*</$referenceName>").replace(result, "")
+        }
+
+        return result
     }
 
     /**
@@ -609,19 +670,112 @@ internal object ExtendedXmpCodec {
     }
 
     /**
-     * Extracts the GUID of the `xmpNote:HasExtendedXMP` reference from the raw packet text.
-     * Both serialization forms that writers emit are recognized: the shorthand attribute form
-     * and the element form. Attribute-form matches are only accepted inside a start tag,
-     * like the stale reference removal, so marker text inside a value is not mistaken for a
-     * reference. Returns null if the packet does not reference extended data.
+     * Finds the `HasExtendedXMP` references of the packet in both serialization forms that
+     * writers emit: the attribute form and the element form. The namespace is resolved by the
+     * XML parser, so any prefix bound to [XMPConst.NS_XMP_NOTE] is recognized and marker text
+     * inside a value is not.
+     *
+     * @return Returns the references in document order, empty if the packet has none.
      */
-    private fun findExtendedXmpGuid(packet: String): String? {
+    private fun findExtendedXmpReferences(packet: String): List<ExtendedXmpReference> {
 
-        attributeReferenceRegex.findAll(packet)
-            .firstOrNull { isInsideStartTag(packet, it.range.first) }
-            ?.let { return it.groupValues[1] }
+        if (!packet.contains(HAS_EXTENDED_XMP))
+            return emptyList()
 
-        return elementReferenceRegex.find(packet)?.groupValues?.get(1)
+        val references = mutableListOf<ExtendedXmpReference>()
+
+        collectExtendedXmpReferences(DomParser.parseDocumentFromString(packet), references)
+
+        return references
+    }
+
+    /**
+     * Collects the `HasExtendedXMP` elements and attributes of the given subtree.
+     */
+    private fun collectExtendedXmpReferences(
+        node: Node,
+        into: MutableList<ExtendedXmpReference>
+    ) {
+
+        if (node.nodeType == NodeConsts.ELEMENT_NODE) {
+
+            val element = node as Element
+
+            if (element.namespaceURI == XMPConst.NS_XMP_NOTE && element.localName == HAS_EXTENDED_XMP)
+                into.add(ExtendedXmpReference(element.prefix, readText(element)))
+
+            val attributes = element.attributes
+
+            for (index in 0 until attributes.getLength()) {
+
+                val attribute = attributes.item(index) ?: continue
+
+                if (
+                    attribute.namespaceURI == XMPConst.NS_XMP_NOTE &&
+                    attribute.localName == HAS_EXTENDED_XMP
+                )
+                    into.add(ExtendedXmpReference(attribute.prefix, attribute.value))
+            }
+        }
+
+        for (index in 0 until node.childNodes.length) {
+
+            val child = requireNotNull(node.childNodes.item(index))
+
+            collectExtendedXmpReferences(child, into)
+        }
+    }
+
+    /**
+     * Returns the text content of the element, which carries the GUID in the element form.
+     */
+    private fun readText(element: Element): String {
+
+        val builder = StringBuilder()
+
+        for (index in 0 until element.childNodes.length) {
+
+            val child = requireNotNull(element.childNodes.item(index))
+
+            if (child.nodeType == NodeConsts.TEXT_NODE)
+                builder.append((child as Text).data)
+        }
+
+        return builder.toString()
+    }
+
+    /**
+     * Resolves the one GUID referenced by the packet. A packet that references more than one
+     * distinct GUID or an invalid GUID is contradictory and fails instead of merging only one
+     * of the referenced datasets.
+     *
+     * @return Returns the GUID, or null if the packet does not reference extended data.
+     */
+    private fun resolveExtendedXmpGuid(references: List<ExtendedXmpReference>): String? {
+
+        if (references.isEmpty())
+            return null
+
+        val guids = references
+            .map { reference -> reference.guid.trim().uppercase() }
+            .toSet()
+
+        if (guids.size > 1)
+            throw XMPException(
+                "The XMP packet references more than one extended XMP GUID: " +
+                    guids.sorted().joinToString(", "),
+                XMPErrorConst.BADXMP
+            )
+
+        val guid = guids.single()
+
+        if (!GUID_REGEX.matches(guid))
+            throw XMPException(
+                "The XMP packet has an invalid extended XMP GUID: $guid",
+                XMPErrorConst.BADXMP
+            )
+
+        return guid
     }
 
     /**
@@ -838,6 +992,14 @@ internal object ExtendedXmpCodec {
         target[offset + 2] = (value shr 8).toByte()
         target[offset + 3] = value.toByte()
     }
+
+    /**
+     * One `HasExtendedXMP` reference of a packet, with the prefix that serialized it.
+     */
+    private class ExtendedXmpReference(
+        val prefix: String?,
+        val guid: String
+    )
 
     /**
      * One decoded slice of Adobe extended XMP data.
