@@ -470,20 +470,23 @@ public object XMPUtils {
         if (leftForm.getOptions() != rightForm.getOptions())
             return false
 
-        if (leftForm.getOptions() == 0) {
+        if (leftForm.isSimple()) {
 
-            /* Simple nodes: check the values and xml:lang qualifiers. */
+            /* Simple nodes: check the value and every qualifier, including its value. */
 
             if (leftNode.value != rightNode.value)
                 return false
 
-            if (leftForm.hasLanguage() != rightForm.hasLanguage())
+            if (leftNode.getQualifierLength() != rightNode.getQualifierLength())
                 return false
 
-            if (leftForm.hasLanguage() &&
-                leftNode.getQualifier(1).value != rightNode.getQualifier(1).value
-            )
-                return false
+            for (leftQualifier in leftNode.getQualifier()) {
+
+                val rightQualifier = rightNode.findQualifierByName(leftQualifier.name)
+
+                if (rightQualifier == null || !itemValuesMatch(leftQualifier, rightQualifier))
+                    return false
+            }
 
         } else if (leftForm.isStruct()) {
 
