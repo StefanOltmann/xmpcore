@@ -363,6 +363,79 @@ class XMPSchemaRegistryFeaturesTest {
     }
 
     /**
+     * A batch registers every namespace with a unique prefix.
+     */
+    @Test
+    fun testRegisterNamespacesAssignsUniquePrefixes() {
+
+        val firstNamespace = "http://example.org/xmpcore-registry-batch-a/"
+        val secondNamespace = "http://example.org/xmpcore-registry-batch-b/"
+
+        try {
+            val prefixes = XMPSchemaRegistry.registerNamespaces(
+                mapOf(firstNamespace to "regBatch", secondNamespace to "regBatch")
+            )
+
+            assertEquals("regBatch:", prefixes[firstNamespace])
+            assertEquals("regBatch_1_:", prefixes[secondNamespace])
+        } finally {
+            XMPSchemaRegistry.deleteNamespace(firstNamespace)
+            XMPSchemaRegistry.deleteNamespace(secondNamespace)
+        }
+    }
+
+    /**
+     * An invalid batch entry rejects the whole batch before anything is registered.
+     */
+    @Test
+    fun testRegisterNamespacesRejectsInvalidEntryAtomically() {
+
+        val validNamespace = "http://example.org/xmpcore-registry-batch-valid/"
+        val invalidNamespace = "http://example.org/xmpcore-registry-batch-invalid/"
+
+        assertFailsWith<XMPException> {
+            XMPSchemaRegistry.registerNamespaces(
+                mapOf(validNamespace to "regBatchValid", invalidNamespace to "1bad")
+            )
+        }.let { assertEquals(XMPErrorConst.BADXML, it.errorCode) }
+
+        assertNull(XMPSchemaRegistry.getNamespacePrefix(validNamespace))
+    }
+
+    /**
+     * Deleting a namespace removes aliases declared in it as well as aliases targeting it,
+     * so no unreachable or dangling alias stays behind.
+     */
+    @Test
+    fun testDeleteNamespaceRemovesSourceAndTargetAliases() {
+
+        val sourceNs = "http://example.org/xmpcore-registry-delete-source/"
+        val targetNs = "http://example.org/xmpcore-registry-delete-target/"
+
+        val sourcePrefix = XMPSchemaRegistry.registerNamespace(sourceNs, "regDelSrc")
+        XMPSchemaRegistry.registerNamespace(targetNs, "regDelTgt")
+
+        try {
+            XMPSchemaRegistry.registerAlias(sourceNs, "SrcProp", XMPConst.NS_DC, "title", null)
+            XMPSchemaRegistry.registerAlias(XMPConst.NS_XMP, "RegDelTargetAlias", targetNs, "TgtProp", null)
+
+            XMPSchemaRegistry.deleteNamespace(sourceNs)
+
+            assertNull(XMPSchemaRegistry.resolveAlias(sourceNs, "SrcProp"))
+            assertEquals(emptySet(), XMPSchemaRegistry.findAliases(sourceNs))
+            assertFalse(XMPSchemaRegistry.getAliases().keys.any { it.startsWith(sourcePrefix) })
+
+            XMPSchemaRegistry.deleteNamespace(targetNs)
+
+            assertNull(XMPSchemaRegistry.resolveAlias(XMPConst.NS_XMP, "RegDelTargetAlias"))
+            assertFalse(XMPSchemaRegistry.getAliases().values.any { it.getNamespace() == targetNs })
+        } finally {
+            XMPSchemaRegistry.deleteNamespace(sourceNs)
+            XMPSchemaRegistry.deleteNamespace(targetNs)
+        }
+    }
+
+    /**
      * A prefix that already ends with a colon is kept as is.
      */
     @Test
