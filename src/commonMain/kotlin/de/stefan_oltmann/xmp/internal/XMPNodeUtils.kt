@@ -347,6 +347,22 @@ internal object XMPNodeUtils {
             return null
 
         /*
+         * Non-finite floats have no XMP representation and would be written as the literals
+         * "NaN" or "Infinity", which no other tool accepts as a number.
+         */
+        val isNonFiniteFloat = when (value) {
+            is Double -> !value.isFinite()
+            is Float -> !value.isFinite()
+            else -> false
+        }
+
+        if (isNonFiniteFloat)
+            throw XMPException(
+                "Non-finite doubles are not valid XMP values.",
+                XMPErrorConst.BADVALUE
+            )
+
+        /*
          * Kotlin/JS and Kotlin/Wasm erase the number types: every number answers
          * `is Int` with true there, so a fractional Double never reaches the
          * Double branch. The Int branch therefore discriminates by value shape -

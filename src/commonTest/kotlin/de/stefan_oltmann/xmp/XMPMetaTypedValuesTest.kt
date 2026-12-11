@@ -171,6 +171,75 @@ class XMPMetaTypedValuesTest {
     }
 
     /**
+     * Only the XMP numeric grammar is accepted, so platform-specific forms like hexadecimal
+     * floats, trailing type suffixes or special values cannot make a file read differently.
+     */
+    @Test
+    fun testGetDoubleRejectsPlatformSpecificNumberForms() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        for (value in listOf("0x1p3", "5d", "5f", "1e400", "NaN", "Infinity", "-Infinity", ".", "-.", "   ")) {
+
+            xmpMeta.setProperty(XMPConst.NS_XMP, "value", value)
+
+            val exception = assertFailsWith<XMPException> {
+                xmpMeta.getPropertyDouble(XMPConst.NS_XMP, "value")
+            }
+
+            assertEquals(XMPErrorConst.BADVALUE, exception.errorCode, message = "value $value")
+        }
+    }
+
+    /**
+     * Standard decimal forms with a leading or trailing decimal point and surrounding
+     * whitespace remain accepted like in Adobe's Double.parseDouble path.
+     */
+    @Test
+    fun testGetDoubleAcceptsLeadingTrailingDecimalAndWhitespace() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        val cases = listOf(
+            ".5" to 0.5,
+            "-.5" to -0.5,
+            "+.5" to 0.5,
+            "5." to 5.0,
+            "5.e2" to 500.0,
+            " 1.5 " to 1.5
+        )
+
+        for ((raw, expected) in cases) {
+            xmpMeta.setProperty(XMPConst.NS_XMP, "value", raw)
+            assertEquals(expected, xmpMeta.getPropertyDouble(XMPConst.NS_XMP, "value"), message = "raw $raw")
+        }
+    }
+
+    /**
+     * Non-finite doubles cannot be represented in XMP and are rejected instead of written.
+     */
+    @Test
+    fun testSetDoubleRejectsNonFiniteValues() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        for (value in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
+
+            val exception = assertFailsWith<XMPException> {
+                xmpMeta.setPropertyDouble(XMPConst.NS_XMP, "value", value)
+            }
+
+            assertEquals(XMPErrorConst.BADVALUE, exception.errorCode, message = "value $value")
+        }
+
+        val floatException = assertFailsWith<XMPException> {
+            xmpMeta.setProperty(XMPConst.NS_XMP, "value", Float.NaN)
+        }
+
+        assertEquals(XMPErrorConst.BADVALUE, floatException.errorCode)
+    }
+
+    /**
      * Byte arrays are stored as base64 and read back.
      */
     @Test
