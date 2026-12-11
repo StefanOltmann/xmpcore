@@ -70,6 +70,16 @@ public data class XmpGps(
         private const val MINUTE_CARRY_THRESHOLD: Int = 60 * DDM_FRACTION_FACTOR
 
         /**
+         * Matches a plain integer part without an exponent or fractional digits.
+         */
+        private val PLAIN_INTEGER_REGEX = Regex("""-?\d+""")
+
+        /**
+         * Matches a plain decimal part without an exponent.
+         */
+        private val PLAIN_DECIMAL_REGEX = Regex("""-?\d+(\.\d+)?""")
+
+        /**
          * Parses the `exif:GPSLatitude` and `exif:GPSLongitude` property values, which may be
          * in DDM form like "53,13.1635N" or DMS form with seconds like "53,13,8N". Direction
          * letters are accepted in upper and lower case. Coordinates outside the valid sphere
@@ -142,23 +152,26 @@ public data class XmpGps(
             if (directionLetter !in "NSEW")
                 return null
 
-            val parts = normalized.split(",", "N", "S", "E", "W")
+            val parts = normalized.dropLast(1).split(",")
 
             /* Degrees and minutes are required, only the seconds are optional. */
-            if (parts.size < 2)
+            if (parts.size < 2 || parts.size > 3)
                 return null
 
-            val degrees = parts[0].toDoubleOrNull() ?: return null
+            val degrees = parsePlainInteger(parts[0]) ?: return null
 
-            val minutes = parts[1].toDoubleOrNull() ?: return null
+            val minutes = parsePlainDecimal(parts[1]) ?: return null
 
-            val seconds = if (parts.size >= 3) parts[2].toDoubleOrNull() ?: 0.0 else 0.0
+            val seconds = if (parts.size == 3) parsePlainDecimal(parts[2]) ?: return null else 0.0
 
             /*
-             * Minutes and seconds of 60 or more are implausible and usually a sign of corrupt
-             * data, so they are rejected instead of silently producing an out-of-range
-             * coordinate.
+             * A negative part contradicts the hemisphere letter, and minutes or seconds of 60
+             * or more are implausible. Both are signs of corrupt data, so they are rejected
+             * instead of silently producing an out-of-range coordinate.
              */
+            if (degrees < 0 || minutes < 0 || seconds < 0)
+                return null
+
             if (minutes >= MINUTES_PER_DEGREE || seconds >= SECONDS_PER_MINUTE)
                 return null
 
@@ -166,6 +179,19 @@ public data class XmpGps(
 
             return direction * (degrees + minutes / MINUTES_PER_DEGREE + seconds / SECONDS_PER_DEGREE)
         }
+
+        /**
+         * Parses a part that must be a plain integer, so exponent and fractional notation are
+         * rejected instead of being silently interpreted as degrees.
+         */
+        private fun parsePlainInteger(part: String): Double? =
+            if (PLAIN_INTEGER_REGEX.matches(part)) part.toDoubleOrNull() else null
+
+        /**
+         * Parses a part that must be a plain decimal without exponent notation.
+         */
+        private fun parsePlainDecimal(part: String): Double? =
+            if (PLAIN_DECIMAL_REGEX.matches(part)) part.toDoubleOrNull() else null
 
         private fun toDdm(
             value: Double,

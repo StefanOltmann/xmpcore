@@ -74,6 +74,18 @@ class XmpGpsTest {
         assertNull(XmpGps.parse("53,13,60N", "8,14.3797E"))
 
         assertNull(XmpGps.parse("not-a-coordinate", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("-53,13.1635S", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,-13.1635N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,abcN", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("5.3E1,13N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,-0.5N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,30,1N", "8,14.3797E"))
     }
 
     /**
