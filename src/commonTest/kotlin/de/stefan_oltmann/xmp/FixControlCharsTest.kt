@@ -80,6 +80,29 @@ class FixControlCharsTest {
     }
 
     /**
+     * Character references that resolve to characters illegal in XML are repaired like
+     * control character references: they become spaces before the XML parser sees them.
+     */
+    @Suppress("MultilineRawStringIndentation")
+    @Test
+    fun testEntityEncodedIllegalXmlCharIsRepaired() {
+
+        /* language=XML */
+        val testXmp = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:source>a&#xFFFE;b&#xFFFF;c&#xD800;d</dc:source>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(testXmp)
+
+        assertEquals("a b c d", xmpMeta.getPropertyString(XMPConst.NS_DC, "source"))
+    }
+
+    /**
      * Character references that resolve to legal characters are kept: text references
      * survive unchanged and the tab reference stays the preserved whitespace character.
      */

@@ -357,11 +357,12 @@ internal object Utils {
     }
 
     /**
-     * Replaces control characters with a space.
+     * Replaces characters that are illegal in XML with a space.
      *
      * Tab, LF and CR are preserved like in the Adobe original, so multi-line values survive
-     * round trips. All other control characters would make the serialized XML invalid and are
-     * therefore replaced.
+     * round trips. All other control characters, the noncharacters U+FFFE and U+FFFF and
+     * unpaired surrogates would make the serialized XML invalid and are therefore replaced.
+     * A valid surrogate pair is one supplementary character and survives untouched.
      *
      * @param value a node value
      * @return Returns the cleaned up value
@@ -369,27 +370,60 @@ internal object Utils {
     @kotlin.jvm.JvmStatic
     fun replaceControlCharsWithSpace(value: String): String {
 
-        /* Fast path without allocation for values that need no replacement */
-        var needsReplacement = false
-
-        for (char in value) {
-
-            if (isReplacedControlChar(char)) {
-                needsReplacement = true
-
-                break
-            }
-        }
-
-        if (!needsReplacement)
+        if (!containsReplacedChar(value))
             return value
 
         val buffer = StringBuilder(value.length)
 
-        for (char in value)
-            buffer.append(if (isReplacedControlChar(char)) ' ' else char)
+        var index = 0
+
+        while (index < value.length) {
+
+            val char = value[index]
+
+            if (char.isHighSurrogate() && index + 1 < value.length && value[index + 1].isLowSurrogate()) {
+
+                buffer.append(char)
+                buffer.append(value[index + 1])
+                index += 2
+
+            } else {
+
+                buffer.append(if (isReplacedControlChar(char)) ' ' else char)
+                index++
+            }
+        }
 
         return buffer.toString()
+    }
+
+    /**
+     * Checks whether the value contains a character that [replaceControlCharsWithSpace] must
+     * replace. Used as an allocation-free fast path.
+     *
+     * @param value a node value
+     * @return Returns true if at least one character must be replaced.
+     */
+    private fun containsReplacedChar(value: String): Boolean {
+
+        var index = 0
+
+        while (index < value.length) {
+
+            val char = value[index]
+
+            if (char.isHighSurrogate() && index + 1 < value.length && value[index + 1].isLowSurrogate()) {
+                index += 2
+                continue
+            }
+
+            if (isReplacedControlChar(char))
+                return true
+
+            index++
+        }
+
+        return false
     }
 
     /**
@@ -432,7 +466,7 @@ internal object Utils {
     }
 
     /**
-     * Checks whether a character is a control character that gets replaced by a space.
+     * Checks whether a character is illegal in XML and gets replaced by a space.
      *
      * Tab, LF and CR are excluded, matching the Adobe original.
      *
@@ -443,18 +477,19 @@ internal object Utils {
         isReplacedControlCodePoint(char.code)
 
     /**
-     * Checks whether a code point is a control character that gets replaced by
-     * a space, compared as an Int so supplementary-plane values cannot wrap
-     * around into the control range.
+     * Checks whether a code point is illegal in XML and gets replaced by a space.
      *
-     * Tab, LF and CR are excluded, matching the Adobe original.
+     * Tab, LF and CR are excluded, matching the Adobe original. The check also covers the
+     * noncharacters U+FFFE and U+FFFF and the surrogate range: a character reference always
+     * denotes one code unit, so a surrogate reference can never be part of a valid pair.
      *
      * @param codePoint the code point to check
      * @return Returns true if the code point must be replaced.
      */
     @Suppress("MagicNumber")
     private fun isReplacedControlCodePoint(codePoint: Int): Boolean =
-        (codePoint <= 0x1F || codePoint == 0x7F) &&
+        (codePoint <= 0x1F || codePoint == 0x7F || codePoint in 0xD800..0xDFFF ||
+            codePoint == 0xFFFE || codePoint == 0xFFFF) &&
             codePoint != '\t'.code &&
             codePoint != '\n'.code &&
             codePoint != '\r'.code

@@ -61,6 +61,35 @@ class UtilsTest {
         assertEquals("\u000D", Utils.replaceControlCharsWithSpace("\u000D")) /* CR */
     }
 
+    /**
+     * Characters that XML forbids beyond the C0 controls are repaired like control
+     * characters, so a value containing them can never be written as invalid XML.
+     */
+    @Test
+    fun testReplaceIllegalXmlCharsWithSpace() {
+
+        /* U+FFFE and U+FFFF are noncharacters that no XML document may contain. */
+        assertEquals("a b", Utils.replaceControlCharsWithSpace("a\uFFFEb"))
+        assertEquals("a b", Utils.replaceControlCharsWithSpace("a\uFFFFb"))
+
+        /* Lone surrogates are not representable in UTF-8 and are repaired as well. */
+        assertEquals("a b", Utils.replaceControlCharsWithSpace("a\uD800b"))
+        assertEquals("a b", Utils.replaceControlCharsWithSpace("a\uDC00b"))
+        assertEquals("a  b", Utils.replaceControlCharsWithSpace("a\uD800\uD800b"))
+    }
+
+    /**
+     * A valid surrogate pair is a legal supplementary character and must survive untouched;
+     * repairing its halves separately would destroy every emoji and every rare CJK glyph.
+     */
+    @Test
+    fun testSupplementaryCharactersSurvive() {
+
+        val smilingFace = "\uD83D\uDE00"
+
+        assertEquals("a${smilingFace}b", Utils.replaceControlCharsWithSpace("a${smilingFace}b"))
+    }
+
     @Test
     fun testLineStructureSurvives() {
 
