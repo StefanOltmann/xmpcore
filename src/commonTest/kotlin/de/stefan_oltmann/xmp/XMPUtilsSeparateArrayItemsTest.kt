@@ -145,6 +145,39 @@ class XMPUtilsSeparateArrayItemsTest {
     }
 
     /**
+     * Null options mean a bag, so adding to an existing bag with them appends the new value
+     * instead of failing the form comparison.
+     */
+    @Test
+    fun testNullOptionsAddToExistingBag() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        XMPUtils.separateArrayItems(
+            xmpMeta,
+            XMPConst.NS_DC,
+            "subject",
+            "one",
+            null,
+            false
+        )
+
+        XMPUtils.separateArrayItems(
+            xmpMeta,
+            XMPConst.NS_DC,
+            "subject",
+            "two",
+            null,
+            false
+        )
+
+        assertEquals(
+            listOf("one", "two"),
+            readItems(xmpMeta)
+        )
+    }
+
+    /**
      * An alternate array is rejected as target.
      */
     @Test

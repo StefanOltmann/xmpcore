@@ -824,9 +824,11 @@ public object XMPUtils {
             /*
              * The Java 5.1.3 original throws on equal forms (an inversion, flagged with
              * "*** Right error?" in the Adobe source); the C++ original rejects mismatched
-             * forms, which is the sensible contract and implemented here.
+             * forms, which is the sensible contract and implemented here. Zero options mean
+             * "take the existing form", like the C++ original, so a null parameter adds to
+             * any existing array instead of failing.
              */
-            if (!verifiedOptions.equalArrayTypes(arrayForm))
+            if (verifiedOptions.getOptions() != 0 && !verifiedOptions.equalArrayTypes(arrayForm))
                 throw XMPException("Mismatch of specified and existing array form", XMPErrorConst.BADXPATH)
 
             return arrayNode
