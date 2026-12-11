@@ -575,6 +575,7 @@ public object XMPUtils {
             var itemStart = itemEnd
             var ch = ' '
             var charKind = UCK_NORMAL
+            var foundItemStart = false
 
             for (pos in itemEnd until endPos) {
 
@@ -582,11 +583,14 @@ public object XMPUtils {
                 charKind = classifyCharacter(ch)
                 itemStart = pos
 
-                if (charKind == UCK_NORMAL || charKind == UCK_QUOTE)
+                if (charKind == UCK_NORMAL || charKind == UCK_QUOTE) {
+                    foundItemStart = true
                     break
+                }
             }
 
-            if (itemStart >= endPos)
+            /* A remainder of only separators or spaces contains no item. */
+            if (!foundItemStart)
                 break
 
             val itemValue: String

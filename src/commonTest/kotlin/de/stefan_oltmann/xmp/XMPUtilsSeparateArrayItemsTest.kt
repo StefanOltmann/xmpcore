@@ -234,6 +234,55 @@ class XMPUtilsSeparateArrayItemsTest {
     }
 
     /**
+     * A trailing separator or space ends the input instead of producing an empty item
+     * and spinning forever.
+     */
+    @Test
+    fun testIgnoresTrailingSeparatorsAndSpaces() {
+
+        for (input in listOf("a; b;", "a; b ", "a,, ")) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            XMPUtils.separateArrayItems(
+                xmpMeta,
+                XMPConst.NS_DC,
+                "subject",
+                input,
+                PropertyOptions().setArray(true),
+                false
+            )
+
+            val expected = if (input == "a,, ") listOf("a") else listOf("a", "b")
+
+            assertEquals(expected, readItems(xmpMeta), "input: $input")
+        }
+    }
+
+    /**
+     * An input that consists only of separators produces no items and terminates.
+     */
+    @Test
+    fun testSeparatorOnlyInputProducesNoItems() {
+
+        for (input in listOf(";", " ; ")) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            XMPUtils.separateArrayItems(
+                xmpMeta,
+                XMPConst.NS_DC,
+                "subject",
+                input,
+                PropertyOptions().setArray(true),
+                false
+            )
+
+            assertEquals(emptyList(), readItems(xmpMeta), "input: $input")
+        }
+    }
+
+    /**
      * The created array has the requested form, a bag by default.
      */
     @Test
