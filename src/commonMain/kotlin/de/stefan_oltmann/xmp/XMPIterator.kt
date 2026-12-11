@@ -83,25 +83,14 @@ public class XMPIterator(
     private var baseNS: String? = null
 
     /**
-     * flag to indicate that skipSiblings() has been called.
-     */
-    private var skipSiblings = false
-
-    /**
-     * flag to indicate that skipSubtree() has been called.
-     */
-    private var skipSubtree = false
-
-    /**
-     * The iterator that prepared the property waiting for delivery.
-     * [NodeIterator.reportNode] updates it, so it is always the owner of the node the
-     * pending property describes.
+     * The iterator that prepared the property waiting for delivery. [NodeIterator.reportNode]
+     * updates it, so it is always the owner of the node the pending property describes.
      */
     private var preparedOwner: NodeIterator? = null
 
     /**
      * The owner of the property the last `next()` call delivered, or null before the
-     * first delivery. [skipSubtree] ends the subtree of this iterator, which stays
+     * first delivery. [skipSubtree] and [skipSiblings] act on this iterator, which stays
      * correct even when a look-ahead [hasNext] call already prepared a deeper property.
      */
     private var lastDeliveredOwner: NodeIterator? = null
@@ -191,24 +180,21 @@ public class XMPIterator(
      * Skip the subtree below the node the last `next()` call delivered. A look-ahead
      * `hasNext()` call may already have prepared a property from inside that subtree;
      * the preparation is dropped, so the iteration continues with the next sibling.
+     * Does nothing before the first delivery.
      */
     public fun skipSubtree() {
-
-        val owner = lastDeliveredOwner
-
-        if (owner != null)
-            owner.skipOwnSubtree()
-        else
-            skipSubtree = true
+        lastDeliveredOwner?.skipOwnSubtree()
     }
 
     /**
-     * Skip the subtree below and remaining siblings of the current node when
-     * `next()` is called.
+     * Skip the subtree below and remaining siblings of the node the last `next()`
+     * call delivered, then continue with the parent's next sibling.
      */
     public fun skipSiblings() {
-        skipSubtree()
-        skipSiblings = true
+        val owner = lastDeliveredOwner ?: return
+
+        owner.skipOwnSubtree()
+        owner.skipOwnRemainingSiblings()
     }
 
     override fun hasNext(): Boolean =
@@ -249,6 +235,12 @@ public class XMPIterator(
         private var path: String? = null
 
         /**
+         * The iterator of the node that contains this iterator's node, or null for the
+         * iterator that starts the whole iteration.
+         */
+        private var parentIterator: NodeIterator? = null
+
+        /**
          * the iterator that goes through the children and qualifier list.
          */
         protected var childrenIterator: Iterator<XMPNode>? = null
@@ -276,13 +268,22 @@ public class XMPIterator(
         /**
          * Constructor for the node iterator.
          *
-         * @param visitedNode the currently visited node
-         * @param parentPath  the accumulated path of the node
-         * @param index       the index within the parent node (only for arrays)
+         * @param visitedNode    the currently visited node
+         * @param parentPath     the accumulated path of the node
+         * @param index          the index within the parent node (only for arrays)
+         * @param parentIterator the iterator of the containing node, or null for the start
          */
-        constructor(visitedNode: XMPNode, parentPath: String?, index: Int) {
+        constructor(
+            visitedNode: XMPNode,
+            parentPath: String?,
+            index: Int,
+            parentIterator: NodeIterator? = null
+        ) {
 
             this.visitedNode = visitedNode
+
+            this.parentIterator = parentIterator
+
             state = ITERATE_NODE
 
             if (visitedNode.options.isSchemaNode())
@@ -321,18 +322,6 @@ public class XMPIterator(
         private fun hasChildrenLeft(): Boolean {
 
             val node = requireNotNull(visitedNode)
-
-            /* Only the iterator of the node returned by the last call to next() has not
-             * started its children iteration yet, so the subtree skip belongs to it. The
-             * terminal state keeps the subtree skipped when the parent polls again. */
-            if (skipSubtree && childrenIterator == null) {
-
-                skipSubtree = false
-
-                state = ITERATE_DONE
-
-                return false
-            }
 
             val iterator = childrenIterator ?: node.iterateChildren().also { childrenIterator = it }
 
@@ -404,17 +393,6 @@ public class XMPIterator(
          */
         private fun iterateChildren(iterator: Iterator<XMPNode>): Boolean {
 
-            if (skipSiblings) {
-
-                skipSiblings = false
-
-                /* skipSiblings() also sets the subtree flag; it must not leak into the subtree
-                 * of the node the iteration continues with. */
-                skipSubtree = false
-
-                subIterator = emptySequence<XMPPropertyInfo>().iterator()
-            }
-
             /*
              * Create sub iterator for every child, if its the first child
              * visited or the former child is finished
@@ -427,7 +405,7 @@ public class XMPIterator(
 
                 index++
 
-                subIterator = NodeIterator(child, path, index)
+                subIterator = NodeIterator(child, path, index, this)
 
                 hasNext = subIterator.hasNext()
             }
@@ -464,13 +442,14 @@ public class XMPIterator(
         }
 
         /**
-         * Ends the subtree below the node this iterator last delivered: the prepared
-         * look-ahead property of this iterator and of its whole active sub-iterator
-         * chain is dropped, so the parent advances to the next sibling.
+         * Ends the subtree below the node this iterator last delivered: if a look-ahead
+         * `hasNext()` call already prepared a property inside that subtree, the prepared
+         * property chain is dropped so the parent advances to the next sibling.
          */
-        fun skipOwnSubtree() {
+        open fun skipOwnSubtree() {
 
-            (this@XMPIterator.nodeIterator as? NodeIterator)?.dropPreparedProperties()
+            if (isStrictAncestorOf(preparedOwner))
+                (this@XMPIterator.nodeIterator as? NodeIterator)?.dropPreparedProperties()
 
             state = ITERATE_DONE
             childrenIterator = null
@@ -486,6 +465,59 @@ public class XMPIterator(
             returnProperty = null
 
             (subIterator as? NodeIterator)?.dropPreparedProperties()
+
+            preparedOwner = null
+        }
+
+        /**
+         * Ends the iteration of this node's remaining siblings at its parent's level, so
+         * the parent advances to its next sibling; the parent's qualifiers stay visited.
+         * The iterator that starts the whole iteration has no parent, so its siblings are
+         * outside the iteration and nothing changes there.
+         */
+        open fun skipOwnRemainingSiblings() {
+
+            val parent = parentIterator ?: return
+
+            val expectedParentState = if (visitedNode?.options?.isQualifier() == true)
+                ITERATE_QUALIFIER
+            else
+                ITERATE_CHILDREN
+
+            if (parent.state != expectedParentState)
+                return
+
+            if (parent.isStrictAncestorOf(preparedOwner))
+                (this@XMPIterator.nodeIterator as? NodeIterator)?.dropPreparedProperties()
+
+            parent.skipRemainingChildren()
+        }
+
+        /**
+         * Ends this iterator's current child or qualifier iteration, including any active
+         * sub-iterator that a look-ahead call may already have opened on the next sibling.
+         */
+        private fun skipRemainingChildren() {
+            childrenIterator = emptySequence<XMPNode>().iterator()
+            subIterator = emptySequence<XMPPropertyInfo>().iterator()
+        }
+
+        /**
+         * Returns true when [candidate] is a descendant iterator strictly below this one.
+         */
+        private fun isStrictAncestorOf(candidate: NodeIterator?): Boolean {
+
+            var current = candidate?.parentIterator
+
+            while (current != null) {
+
+                if (current === this)
+                    return true
+
+                current = current.parentIterator
+            }
+
+            return false
         }
 
         /**
@@ -605,6 +637,11 @@ public class XMPIterator(
         private var index = 0
 
         /**
+         * Set when the remaining children of the flat iteration are skipped.
+         */
+        private var childrenSkipped = false
+
+        /**
          * Constructor.
          *
          * @param parentNode the node which children shall be iterated.
@@ -631,7 +668,7 @@ public class XMPIterator(
             if (returnProperty != null)
                 return true
 
-            if (skipSiblings)
+            if (childrenSkipped)
                 return false
 
             if (!nodeChildrenIterator.hasNext())
@@ -653,10 +690,27 @@ public class XMPIterator(
 
                 returnProperty = createPropertyInfo(child, baseNS, path)
 
+                /* The pending property belongs to this flat iterator; skipSiblings targets it. */
+                preparedOwner = this
+
                 return true
             }
 
             return hasNext()
+        }
+
+        /**
+         * Flat just-children iteration never descends into any child's subtree.
+         */
+        override fun skipOwnSubtree() = Unit
+
+        /**
+         * Ends the remaining children of the flat just-children iteration.
+         */
+        override fun skipOwnRemainingSiblings() {
+            childrenSkipped = true
+            returnProperty = null
+            preparedOwner = null
         }
     }
 
