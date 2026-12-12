@@ -114,11 +114,6 @@ public object XMPSchemaRegistry {
         }
     }
 
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Namespace Functions
-     */
-
     /**
      * Register a namespace URI with a suggested prefix. It is not an error if
      * the URI is already registered, no matter what the prefix is. If the URI
@@ -135,58 +130,113 @@ public object XMPSchemaRegistry {
      * @return Returns the registered prefix for this URI, is equal to the suggestedPrefix if the
      *         namespace hasn't been registered before, otherwise the existing prefix.
      */
-    public fun registerNamespace(namespaceURI: String, suggestedPrefix: String): String {
+    public fun registerNamespace(namespaceURI: String, suggestedPrefix: String): String =
+        registerNamespaces(mapOf(namespaceURI to suggestedPrefix)).getValue(namespaceURI)
 
-        var actualSuggestedPrefix = suggestedPrefix
+    /**
+     * Registers several namespaces with one atomic snapshot update.
+     *
+     * Every pair follows the same suggested-prefix rules as [registerNamespace], and an
+     * already registered namespace keeps its prefix. The batch is all-or-nothing: an
+     * invalid entry rejects all of it without changing the registry.
+     *
+     * @param namespaceToPrefix the namespace URI to suggested prefix pairs.
+     * @return Returns the registered prefix for every namespace URI.
+     * @throws XMPException If a namespace URI or prefix is empty or a prefix is not a valid XML name.
+     */
+    internal fun registerNamespaces(namespaceToPrefix: Map<String, String>): Map<String, String> {
+
+        val normalized = namespaceToPrefix.entries
+            .sortedBy { it.key }
+            .map { (namespaceURI, suggestedPrefix) ->
+                namespaceURI to normalizeSuggestedPrefix(namespaceURI, suggestedPrefix)
+            }
+
+        return registerNormalizedNamespaces(normalized)
+    }
+
+    /**
+     * Validates a namespace URI and its suggested prefix and appends the trailing colon.
+     *
+     * @param namespaceURI    The URI for the namespace.
+     * @param suggestedPrefix The suggested prefix without a trailing colon.
+     * @return Returns the prefix with its trailing colon.
+     * @throws XMPException If the URI or prefix is empty, or the prefix is not a valid XML name.
+     */
+    private fun normalizeSuggestedPrefix(namespaceURI: String, suggestedPrefix: String): String {
 
         if (namespaceURI.isEmpty())
             throw XMPException(XMPErrorConst.EMPTY_SCHEMA_TEXT, XMPErrorConst.BADPARAM)
 
-        if (actualSuggestedPrefix.isEmpty())
+        if (suggestedPrefix.isEmpty())
             throw XMPException("Empty prefix", XMPErrorConst.BADPARAM)
 
-        if (actualSuggestedPrefix[actualSuggestedPrefix.length - 1] != ':')
-            actualSuggestedPrefix += ':'
+        val prefix = if (suggestedPrefix.endsWith(":")) suggestedPrefix else "$suggestedPrefix:"
 
-        if (!isXMLNameNS(actualSuggestedPrefix.substring(0, actualSuggestedPrefix.length - 1)))
+        if (!isXMLNameNS(prefix.dropLast(1)))
             throw XMPException("The prefix is a bad XML name", XMPErrorConst.BADXML)
 
-        /* Retry loop: compute against a snapshot, swap atomically, retry on concurrent change. */
+        return prefix
+    }
+
+    /**
+     * Registers already validated namespaces in one snapshot update, retrying on conflicts.
+     *
+     * @param namespaces the namespace URI to normalized prefix pairs.
+     * @return Returns the registered prefix for every namespace URI.
+     */
+    private fun registerNormalizedNamespaces(
+        namespaces: List<Pair<String, String>>
+    ): Map<String, String> {
+
+        if (namespaces.isEmpty())
+            return emptyMap()
+
+        val registered = mutableMapOf<String, String>()
 
         while (true) {
 
             val current = snapshot.value
+            val namespaceToPrefix = current.namespaceToPrefix.toMutableMap()
+            val prefixToNamespace = current.prefixToNamespace.toMutableMap()
 
-            /* Return the existing prefix if the URI is already registered. */
-            val registeredPrefix = current.namespaceToPrefix[namespaceURI]
+            registered.clear()
 
-            if (registeredPrefix != null)
-                return registeredPrefix
+            for ((namespaceURI, suggestedPrefix) in namespaces) {
 
-            var prefix = actualSuggestedPrefix
+                /* Return the existing prefix if the URI is already registered. */
+                val existingPrefix = namespaceToPrefix[namespaceURI]
 
-            if (current.prefixToNamespace.containsKey(prefix)) {
+                if (existingPrefix != null) {
+                    registered[namespaceURI] = existingPrefix
+                    continue
+                }
 
                 /*
-                 * The namespace is new, but the prefix is already engaged,
-                 * we generate a new prefix out of the suggested
+                 * The namespace is new. If the prefix is already engaged, generate a new
+                 * prefix out of the suggested one.
                  */
+                var prefix = suggestedPrefix
                 var i = 1
 
-                while (current.prefixToNamespace.containsKey(prefix)) {
-                    prefix = actualSuggestedPrefix.dropLast(1) + "_" + i + "_:"
+                while (prefixToNamespace.containsKey(prefix)) {
+                    prefix = suggestedPrefix.dropLast(1) + "_" + i + "_:"
                     i++
                 }
+
+                namespaceToPrefix[namespaceURI] = prefix
+                prefixToNamespace[prefix] = namespaceURI
+                registered[namespaceURI] = prefix
             }
 
             val next = Snapshot(
-                namespaceToPrefix = current.namespaceToPrefix + (namespaceURI to prefix),
-                prefixToNamespace = current.prefixToNamespace + (prefix to namespaceURI),
+                namespaceToPrefix = namespaceToPrefix,
+                prefixToNamespace = prefixToNamespace,
                 aliases = current.aliases
             )
 
             if (snapshot.compareAndSet(current, next))
-                return prefix
+                return registered
         }
     }
 
@@ -247,7 +297,9 @@ public object XMPSchemaRegistry {
             val next = Snapshot(
                 namespaceToPrefix = current.namespaceToPrefix - namespaceURI,
                 prefixToNamespace = current.prefixToNamespace - prefixToDelete,
-                aliases = current.aliases
+                aliases = current.aliases.filter { (key, info) ->
+                    !key.startsWith(prefixToDelete) && info.getNamespace() != namespaceURI
+                }
             )
 
             if (snapshot.compareAndSet(current, next))
@@ -345,11 +397,6 @@ public object XMPSchemaRegistry {
         registerNamespace(XMPConst.TYPE_MANIFEST_ITEM, "stMfs")
         registerNamespace(XMPConst.TYPE_IDENTIFIERQUAL, "xmpidq")
     }
-
-    /*
-     * ---------------------------------------------------------------------------------------------
-     * Alias Functions
-     */
 
     /**
      * Determines if a name is an alias, and what it is aliased to.

@@ -61,6 +61,42 @@ class XMPSerializeTest {
     }
 
     /**
+     * A namespace URI may contain XML special characters. The declaration is escaped, so a
+     * packet that parses stays readable after a rewrite in compact and canonical form.
+     */
+    @Test
+    fun testSerializesEscapedNamespaceUris() {
+
+        val namespaceUri = "http://example.com/ns?a=1&b=2"
+
+        registerTestNamespace(namespaceUri, "t")
+
+        val packet = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                xmlns:t="http://example.com/ns?a=1&amp;b=2">
+              <rdf:Description rdf:about="" t:p="v"/>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(packet)
+
+        for (useCanonicalFormat in listOf(false, true)) {
+
+            val serialized = XMPMetaFactory.serializeToString(
+                xmpMeta,
+                SerializeOptions().setUseCanonicalFormat(useCanonicalFormat)
+            )
+
+            assertTrue(serialized.contains("?a=1&amp;b=2"))
+            assertFalse(serialized.contains("?a=1&b=2"))
+
+            val reparsed = XMPMetaFactory.parseFromString(serialized)
+
+            assertEquals("v", reparsed.getPropertyString(namespaceUri, "p"))
+        }
+    }
+
+    /**
      * The xmpmeta element can be omitted.
      */
     @Test
@@ -209,18 +245,19 @@ class XMPSerializeTest {
     }
 
     /**
-     * Negative padding and base indent are rejected.
+     * Negative padding and base indent are rejected with the same exception type as the rest
+     * of the API, so callers only need to catch [XMPException].
      */
     @Test
     fun testSerializeInvalidOptionValues() {
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<XMPException> {
             SerializeOptions().setPadding(-1)
-        }
+        }.let { assertEquals(XMPErrorConst.BADOPTIONS, it.errorCode) }
 
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<XMPException> {
             SerializeOptions().setBaseIndent(-1)
-        }
+        }.let { assertEquals(XMPErrorConst.BADOPTIONS, it.errorCode) }
     }
 
     /**

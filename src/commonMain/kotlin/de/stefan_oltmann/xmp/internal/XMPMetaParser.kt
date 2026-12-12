@@ -233,6 +233,7 @@ internal object XMPMetaParser {
         collectUsedNamespaces(rdfRoot, 0, namespaceToPrefix)
 
         var newCount = 0
+        val namespacesToRegister = mutableMapOf<String, String>()
 
         for (namespaceURI in namespaceToPrefix.keys.sorted()) {
 
@@ -248,8 +249,10 @@ internal object XMPMetaParser {
 
             newCount++
 
-            XMPSchemaRegistry.registerNamespace(namespaceURI, requireNotNull(namespaceToPrefix[namespaceURI]))
+            namespacesToRegister[namespaceURI] = requireNotNull(namespaceToPrefix[namespaceURI])
         }
+
+        XMPSchemaRegistry.registerNamespaces(namespacesToRegister)
     }
 
     /**

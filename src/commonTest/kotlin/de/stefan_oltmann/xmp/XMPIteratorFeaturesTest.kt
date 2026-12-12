@@ -468,6 +468,181 @@ class XMPIteratorFeaturesTest {
         )
     }
 
+    /**
+     * Skipping the siblings of a nested property skips only that property's siblings at its
+     * own level, then continues with the parent's next sibling and the following schemas.
+     */
+    @Test
+    fun testSkipSiblingsOnNestedPropertyStaysAtItsLevel() {
+
+        /* language=XML */
+        val nestedXmp = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <xmp:s rdf:parseType="Resource">
+                  <xmp:f1>one</xmp:f1>
+                  <xmp:f2>two</xmp:f2>
+                </xmp:s>
+                <xmp:p>three</xmp:p>
+                <dc:subject>four</dc:subject>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(nestedXmp)
+
+        val iterator = xmpMeta.iterator()
+
+        /* Consume the xmp schema, the struct and its first field. */
+        val schema = iterator.next()
+        val struct = iterator.next()
+        val firstField = iterator.next()
+        assertEquals(null, schema.getPath())
+        assertEquals("xmp:s", struct.getPath())
+        assertEquals("xmp:s/xmp:f1", firstField.getPath())
+        iterator.skipSiblings()
+
+        assertEquals(
+            expected = listOf<String?>("xmp:p", null, "dc:subject", "dc:subject[1]"),
+            actual = collectPaths(iterator)
+        )
+    }
+
+    /**
+     * Calling hasNext() before skipSiblings() on a leaf may already have prepared the next
+     * sibling struct; skipSiblings() must still drop both that sibling and its subtree.
+     */
+    @Test
+    fun testSkipSiblingsAfterLookAheadSkipsCompositeSiblingSubtree() {
+
+        /* language=XML */
+        val xml = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <xmp:a>one</xmp:a>
+                <xmp:b rdf:parseType="Resource">
+                  <xmp:child>two</xmp:child>
+                </xmp:b>
+                <dc:subject>three</dc:subject>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(xml)
+        val iterator = xmpMeta.iterator()
+
+        assertEquals(null, iterator.next().getPath())
+        assertEquals("xmp:a", iterator.next().getPath())
+        assertTrue(iterator.hasNext())
+        iterator.skipSiblings()
+
+        assertEquals(
+            expected = listOf<String?>(null, "dc:subject", "dc:subject[1]"),
+            actual = collectPaths(iterator)
+        )
+    }
+
+    /**
+     * Calling hasNext() before skipSiblings() on the last child of a schema has already
+     * prepared the next schema; skipSiblings() must not drop that following schema.
+     */
+    @Test
+    fun testSkipSiblingsAfterLookAheadAtLastChildKeepsNextSchema() {
+
+        /* language=XML */
+        val xml = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:xmp="http://ns.adobe.com/xap/1.0/"
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <xmp:a>one</xmp:a>
+                <dc:subject>two</dc:subject>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(xml)
+        val iterator = xmpMeta.iterator()
+
+        assertEquals(null, iterator.next().getPath())
+        assertEquals("xmp:a", iterator.next().getPath())
+        assertTrue(iterator.hasNext())
+        iterator.skipSiblings()
+
+        assertEquals(
+            expected = listOf<String?>(null, "dc:subject", "dc:subject[1]"),
+            actual = collectPaths(iterator)
+        )
+    }
+
+    /**
+     * Calling hasNext() before skipSubtree() on a leaf prepares the next sibling; skipping
+     * the empty subtree of the leaf must keep that sibling intact.
+     */
+    @Test
+    fun testSkipSubtreeAfterLookAheadOnLeafKeepsNextSibling() {
+
+        /* language=XML */
+        val xml = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+                <xmp:a>one</xmp:a>
+                <xmp:b>two</xmp:b>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(xml)
+        val iterator = xmpMeta.iterator()
+
+        assertEquals(null, iterator.next().getPath())
+        assertEquals("xmp:a", iterator.next().getPath())
+        assertTrue(iterator.hasNext())
+        iterator.skipSubtree()
+
+        assertEquals(
+            expected = listOf<String?>("xmp:b"),
+            actual = collectPaths(iterator)
+        )
+    }
+
+    /**
+     * In JUST_CHILDREN mode, a look-ahead hasNext() prepares the next sibling: skipSubtree()
+     * keeps it while skipSiblings() drops it.
+     */
+    @Test
+    fun testSkipAfterLookAheadWithJustChildren() {
+
+        val xmpMeta = XMPMetaFactory.parseFromString(testXmp)
+
+        val subtreeIterator = xmpMeta.iterator(
+            XMPConst.NS_DC,
+            null,
+            IteratorOptions().setJustChildren(true)
+        )
+        val firstProp = subtreeIterator.next()
+        assertTrue(subtreeIterator.hasNext())
+        subtreeIterator.skipSubtree()
+        val remaining = collectPaths(subtreeIterator)
+        assertTrue(remaining.isNotEmpty())
+        assertTrue(firstProp.getPath() !in remaining)
+
+        val siblingsIterator = xmpMeta.iterator(
+            XMPConst.NS_DC,
+            null,
+            IteratorOptions().setJustChildren(true)
+        )
+        assertEquals(firstProp.getPath(), siblingsIterator.next().getPath())
+        assertTrue(siblingsIterator.hasNext())
+        siblingsIterator.skipSiblings()
+        assertFalse(siblingsIterator.hasNext())
+    }
+
     private fun collectPaths(iterator: XMPIterator): List<String?> {
 
         val paths = mutableListOf<String?>()

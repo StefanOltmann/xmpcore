@@ -1,7 +1,9 @@
 package de.stefan_oltmann.xmp
 
+import de.stefan_oltmann.xmp.internal.XMPErrorConst
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /**
@@ -85,6 +87,67 @@ class XMPNormalizerSpecialCasesTest {
             "0000-00-00T10:20:30",
             xmpMeta.getPropertyString(XMPConst.NS_EXIF, "GPSTimeStamp")
         )
+    }
+
+    /**
+     * A source date with only a year cannot provide a complete calendar part, so the
+     * defective GPS time stamp is left unchanged instead of inventing a date.
+     */
+    @Test
+    fun testGpsTimeStampWithoutCompleteSourceDateStaysUnchanged() {
+
+        val xmpMeta = parse(
+            """
+                <exif:DateTimeOriginal>2020</exif:DateTimeOriginal>
+                <exif:GPSTimeStamp>0000-00-00T10:20:30</exif:GPSTimeStamp>
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "0000-00-00T10:20:30",
+            xmpMeta.getPropertyString(XMPConst.NS_EXIF, "GPSTimeStamp")
+        )
+    }
+
+    /**
+     * A source date with year and month only cannot provide the day, so the defective GPS
+     * time stamp is left unchanged instead of inventing a day.
+     */
+    @Test
+    fun testGpsTimeStampWithoutSourceDayStaysUnchanged() {
+
+        val xmpMeta = parse(
+            """
+                <exif:DateTimeOriginal>2020-05</exif:DateTimeOriginal>
+                <exif:GPSTimeStamp>0000-00-00T10:20:30</exif:GPSTimeStamp>
+            """.trimIndent()
+        )
+
+        assertEquals(
+            "0000-00-00T10:20:30",
+            xmpMeta.getPropertyString(XMPConst.NS_EXIF, "GPSTimeStamp")
+        )
+    }
+
+    /**
+     * A `dc` property that the normalizer would turn into an array but that the writer
+     * serialized as a struct is contradictory; the parse fails instead of leaving a node
+     * that no later serialization can write.
+     */
+    @Test
+    fun testStructFormOfDcArrayFailsParsing() {
+
+        val exception = assertFailsWith<XMPException> {
+            parse(
+                """
+                    <dc:creator rdf:parseType="Resource">
+                      <dc:first>a</dc:first>
+                    </dc:creator>
+                """.trimIndent()
+            )
+        }
+
+        assertEquals(XMPErrorConst.BADXMP, exception.errorCode)
     }
 
     /**

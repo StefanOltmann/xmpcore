@@ -110,19 +110,7 @@ public object XMPUtils {
                     )
                     )
             ) {
-
-                val parent = propNode.parent
-
-                if (parent != null) {
-
-                    parent.removeChild(propNode)
-
-                    if (parent.options.isSchemaNode() && !parent.hasChildren()) {
-
-                        /* Remove empty schema node */
-                        parent.parent?.removeChild(parent)
-                    }
-                }
+                removePropertyAndEmptySchema(propNode)
             }
         } else if (!schemaNS.isNullOrEmpty()) {
 
@@ -149,7 +137,8 @@ public object XMPUtils {
 
                     val actualProp = findNode(xmp.root, path, false, null)
 
-                    actualProp?.parent?.removeChild(actualProp)
+                    if (actualProp != null)
+                        removePropertyAndEmptySchema(actualProp)
                 }
             }
         } else {
@@ -169,6 +158,21 @@ public object XMPUtils {
                     schemas.remove()
             }
         }
+    }
+
+    /**
+     * Removes one property node and the schema node when that leaves the schema empty.
+     *
+     * @param propNode the property node to remove.
+     */
+    private fun removePropertyAndEmptySchema(propNode: XMPNode) {
+
+        val parent = propNode.parent ?: return
+
+        parent.removeChild(propNode)
+
+        if (parent.options.isSchemaNode() && !parent.hasChildren())
+            parent.parent?.removeChild(parent)
     }
 
     /**
@@ -470,20 +474,23 @@ public object XMPUtils {
         if (leftForm.getOptions() != rightForm.getOptions())
             return false
 
-        if (leftForm.getOptions() == 0) {
+        if (leftForm.isSimple()) {
 
-            /* Simple nodes: check the values and xml:lang qualifiers. */
+            /* Simple nodes: check the value and every qualifier, including its value. */
 
             if (leftNode.value != rightNode.value)
                 return false
 
-            if (leftForm.hasLanguage() != rightForm.hasLanguage())
+            if (leftNode.getQualifierLength() != rightNode.getQualifierLength())
                 return false
 
-            if (leftForm.hasLanguage() &&
-                leftNode.getQualifier(1).value != rightNode.getQualifier(1).value
-            )
-                return false
+            for (leftQualifier in leftNode.getQualifier()) {
+
+                val rightQualifier = rightNode.findQualifierByName(leftQualifier.name)
+
+                if (rightQualifier == null || !itemValuesMatch(leftQualifier, rightQualifier))
+                    return false
+            }
 
         } else if (leftForm.isStruct()) {
 
@@ -575,6 +582,7 @@ public object XMPUtils {
             var itemStart = itemEnd
             var ch = ' '
             var charKind = UCK_NORMAL
+            var foundItemStart = false
 
             for (pos in itemEnd until endPos) {
 
@@ -582,11 +590,14 @@ public object XMPUtils {
                 charKind = classifyCharacter(ch)
                 itemStart = pos
 
-                if (charKind == UCK_NORMAL || charKind == UCK_QUOTE)
+                if (charKind == UCK_NORMAL || charKind == UCK_QUOTE) {
+                    foundItemStart = true
                     break
+                }
             }
 
-            if (itemStart >= endPos)
+            /* A remainder of only separators or spaces contains no item. */
+            if (!foundItemStart)
                 break
 
             val itemValue: String
@@ -817,9 +828,11 @@ public object XMPUtils {
             /*
              * The Java 5.1.3 original throws on equal forms (an inversion, flagged with
              * "*** Right error?" in the Adobe source); the C++ original rejects mismatched
-             * forms, which is the sensible contract and implemented here.
+             * forms, which is the sensible contract and implemented here. Zero options mean
+             * "take the existing form", like the C++ original, so a null parameter adds to
+             * any existing array instead of failing.
              */
-            if (!verifiedOptions.equalArrayTypes(arrayForm))
+            if (verifiedOptions.getOptions() != 0 && !verifiedOptions.equalArrayTypes(arrayForm))
                 throw XMPException("Mismatch of specified and existing array form", XMPErrorConst.BADXPATH)
 
             return arrayNode
@@ -1063,6 +1076,12 @@ public object XMPUtils {
 
         val value = item ?: ""
 
+        /* An empty value and values with an edge space need quoting to survive the
+         * comma/space trimming of the separate step. */
+        val needsQuotes = value.isEmpty() ||
+            classifyCharacter(value.first()) == UCK_SPACE ||
+            classifyCharacter(value.last()) == UCK_SPACE
+
         var prevSpace = false
 
         /* See if there are any separators in the value, stopping at the first occurrence.
@@ -1095,7 +1114,7 @@ public object XMPUtils {
             i++
         }
 
-        if (i < value.length) {
+        if (i < value.length || needsQuotes) {
 
             /* Create a quoted copy, doubling any internal quotes that match the outer
              * ones. Rescan the front of the string for quotes. */

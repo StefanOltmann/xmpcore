@@ -145,6 +145,39 @@ class XMPUtilsSeparateArrayItemsTest {
     }
 
     /**
+     * Null options mean a bag, so adding to an existing bag with them appends the new value
+     * instead of failing the form comparison.
+     */
+    @Test
+    fun testNullOptionsAddToExistingBag() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        XMPUtils.separateArrayItems(
+            xmpMeta,
+            XMPConst.NS_DC,
+            "subject",
+            "one",
+            null,
+            false
+        )
+
+        XMPUtils.separateArrayItems(
+            xmpMeta,
+            XMPConst.NS_DC,
+            "subject",
+            "two",
+            null,
+            false
+        )
+
+        assertEquals(
+            listOf("one", "two"),
+            readItems(xmpMeta)
+        )
+    }
+
+    /**
      * An alternate array is rejected as target.
      */
     @Test
@@ -231,6 +264,55 @@ class XMPUtilsSeparateArrayItemsTest {
         }
 
         assertEquals(XMPErrorConst.BADXPATH, ex.errorCode)
+    }
+
+    /**
+     * A trailing separator or space ends the input instead of producing an empty item
+     * and spinning forever.
+     */
+    @Test
+    fun testIgnoresTrailingSeparatorsAndSpaces() {
+
+        for (input in listOf("a; b;", "a; b ", "a,, ")) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            XMPUtils.separateArrayItems(
+                xmpMeta,
+                XMPConst.NS_DC,
+                "subject",
+                input,
+                PropertyOptions().setArray(true),
+                false
+            )
+
+            val expected = if (input == "a,, ") listOf("a") else listOf("a", "b")
+
+            assertEquals(expected, readItems(xmpMeta), "input: $input")
+        }
+    }
+
+    /**
+     * An input that consists only of separators produces no items and terminates.
+     */
+    @Test
+    fun testSeparatorOnlyInputProducesNoItems() {
+
+        for (input in listOf(";", " ; ")) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            XMPUtils.separateArrayItems(
+                xmpMeta,
+                XMPConst.NS_DC,
+                "subject",
+                input,
+                PropertyOptions().setArray(true),
+                false
+            )
+
+            assertEquals(emptyList(), readItems(xmpMeta), "input: $input")
+        }
     }
 
     /**

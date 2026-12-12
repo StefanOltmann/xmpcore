@@ -124,6 +124,91 @@ class XMPUtilsAppendPropertiesTest {
     }
 
     /**
+     * Qualified simple array items match only when value and qualifiers match. The language
+     * qualifier must not hide the differing values, or the merge silently drops source items.
+     */
+    @Test
+    fun testAppendMergesQualifiedArrayItemsByValueAndQualifiers() {
+
+        val destination = parse(
+            "destination",
+            """
+                <dc:subject>
+                  <rdf:Bag>
+                    <rdf:li xml:lang="en">A</rdf:li>
+                  </rdf:Bag>
+                </dc:subject>
+            """.trimIndent()
+        )
+
+        val source = parse(
+            "source",
+            """
+                <dc:subject>
+                  <rdf:Bag>
+                    <rdf:li xml:lang="en">B</rdf:li>
+                    <rdf:li xml:lang="de">C</rdf:li>
+                    <rdf:li>D</rdf:li>
+                  </rdf:Bag>
+                </dc:subject>
+            """.trimIndent()
+        )
+
+        XMPUtils.appendProperties(source, destination, false, false, false)
+
+        assertEquals(4, destination.countArrayItems(XMPConst.NS_DC, "subject"))
+
+        assertEquals(
+            expected = listOf("A", "B", "C", "D"),
+            actual = (1..4).map {
+                checkNotNull(destination.getArrayItem(XMPConst.NS_DC, "subject", it)).getValue()
+            }
+        )
+    }
+
+    /**
+     * URI array items match only when their values match. Equal option bits alone must not
+     * make every URI item equal, or the merge silently drops differing source resources.
+     */
+    @Test
+    fun testAppendMergesUriArrayItemsByValue() {
+
+        val destination = parse(
+            "destination",
+            """
+                <dc:subject>
+                  <rdf:Bag>
+                    <rdf:li rdf:resource="http://example.com/a"/>
+                  </rdf:Bag>
+                </dc:subject>
+            """.trimIndent()
+        )
+
+        val source = parse(
+            "source",
+            """
+                <dc:subject>
+                  <rdf:Bag>
+                    <rdf:li rdf:resource="http://example.com/a"/>
+                    <rdf:li rdf:resource="http://example.com/b"/>
+                  </rdf:Bag>
+                </dc:subject>
+            """.trimIndent()
+        )
+
+        XMPUtils.appendProperties(source, destination, false, false, false)
+
+        assertEquals(2, destination.countArrayItems(XMPConst.NS_DC, "subject"))
+
+        assertEquals(
+            expected = "http://example.com/b",
+            actual = checkNotNull(
+                destination.getArrayItem(XMPConst.NS_DC, "subject", 2)
+            ).getValue()
+        )
+    }
+
+    /**
      * A source value that is empty deletes the destination property when
      * deleteEmptyValues is set.
      */

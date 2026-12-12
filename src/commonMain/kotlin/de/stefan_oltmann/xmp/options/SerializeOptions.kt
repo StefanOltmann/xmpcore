@@ -204,7 +204,8 @@ public class SerializeOptions : Options {
      */
     public fun setPadding(value: Int): SerializeOptions {
 
-        require(value >= 0) { "Padding must not be negative: $value" }
+        if (value < 0)
+            throw XMPException("Padding must not be negative: $value", XMPErrorConst.BADOPTIONS)
 
         return copyOf(padding = value)
     }
@@ -247,9 +248,36 @@ public class SerializeOptions : Options {
      */
     public fun setBaseIndent(value: Int): SerializeOptions {
 
-        require(value >= 0) { "Base indent must not be negative: $value" }
+        if (value < 0)
+            throw XMPException("Base indent must not be negative: $value", XMPErrorConst.BADOPTIONS)
 
         return copyOf(baseIndent = value)
+    }
+
+    /**
+     * Compares all fields that shape the output: the option bits plus padding, newline,
+     * indent and base indent. Two configurations that write different bytes are never equal.
+     */
+    public override fun equals(other: Any?): Boolean =
+        super.equals(other) &&
+            padding == (other as SerializeOptions).padding &&
+            newline == other.newline &&
+            indent == other.indent &&
+            baseIndent == other.baseIndent
+
+    /**
+     * Hashes the same fields that [equals] compares.
+     */
+    public override fun hashCode(): Int {
+
+        var result = super.hashCode()
+
+        result = 31 * result + padding
+        result = 31 * result + newline.hashCode()
+        result = 31 * result + indent.hashCode()
+        result = 31 * result + baseIndent
+
+        return result
     }
 
     /**

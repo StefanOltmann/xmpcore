@@ -177,7 +177,7 @@ public object XMPPathFactory {
         if (fieldPath.size() != 2)
             throw XMPException("The fieldName name must be simple", XMPErrorConst.BADXPATH)
 
-        return arrayName +
-            '[' + fieldPath.getSegment(XMPPath.STEP_ROOT_PROP).name + "=\"" + fieldValue + "\"]"
+        return arrayName + '[' + fieldPath.getSegment(XMPPath.STEP_ROOT_PROP).name +
+            "=\"" + fieldValue.replace("\"", "\"\"") + "\"]"
     }
 }

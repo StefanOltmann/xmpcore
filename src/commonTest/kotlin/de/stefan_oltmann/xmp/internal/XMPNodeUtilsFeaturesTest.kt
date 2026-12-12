@@ -272,8 +272,8 @@ class XMPNodeUtilsFeaturesTest {
     }
 
     /**
-     * [XMPNodeUtils.normalizeLangArray] moves the x-default item to the front
-     * and copies its value to the item it displaced.
+     * [XMPNodeUtils.normalizeLangArray] moves the x-default item to the front and keeps the
+     * displaced item's value in an array with more than two items.
      */
     @Test
     fun testNormalizeLangArrayMovesXDefaultToFront() {
@@ -288,9 +288,27 @@ class XMPNodeUtilsFeaturesTest {
 
         assertEquals("x-default", array.getChild(1).getQualifier(1).value)
         assertEquals("Default", array.getChild(1).value)
-        /* The displaced former first item gets the x-default value. */
-        assertEquals("Default", array.getChild(2).value)
+        /* A longer array keeps the displaced item's own value. */
+        assertEquals("Deutsch", array.getChild(2).value)
         assertEquals("fr", array.getChild(3).getQualifier(1).value)
+    }
+
+    /**
+     * [XMPNodeUtils.normalizeLangArray] equalizes the two items of a single value array.
+     */
+    @Test
+    fun testNormalizeLangArrayEqualizesTwoItemArray() {
+
+        val array = langArray(
+            langItem("de", "Deutsch"),
+            langItem("x-default", "Default")
+        )
+
+        XMPNodeUtils.normalizeLangArray(array)
+
+        assertEquals("x-default", array.getChild(1).getQualifier(1).value)
+        assertEquals("Default", array.getChild(1).value)
+        assertEquals("Default", array.getChild(2).value)
     }
 
     /**
@@ -508,6 +526,33 @@ class XMPNodeUtilsFeaturesTest {
         }
 
         assertEquals(XMPErrorConst.BADXPATH, ex.errorCode)
+    }
+
+    /**
+     * A failing lookup that may not create nodes removes nothing that existed before, not even a
+     * schema node that still carries the implicit flag.
+     */
+    @Test
+    fun testFindNodeWithoutCreationKeepsExistingNodesOnError() {
+
+        val root = XMPNode("root", null)
+        val schema = XMPNode(XMPConst.NS_XMP, "xmp:", PropertyOptions().setSchemaNode(true))
+        val property = XMPNode("xmp:Rating", "3")
+
+        root.addChild(schema)
+        schema.addChild(property)
+        schema.isImplicit = true
+
+        val path = XMPPathParser.expandXPath(XMPConst.NS_XMP, "xmp:Rating[1]")
+
+        val ex = assertFailsWith<XMPException> {
+            XMPNodeUtils.findNode(root, path, false, null)
+        }
+
+        assertEquals(XMPErrorConst.BADXPATH, ex.errorCode)
+
+        assertSame(schema, root.findChildByName(XMPConst.NS_XMP))
+        assertEquals("3", property.value)
     }
 
     /**

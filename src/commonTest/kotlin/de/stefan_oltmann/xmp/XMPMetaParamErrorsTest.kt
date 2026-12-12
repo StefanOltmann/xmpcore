@@ -5,6 +5,8 @@ import de.stefan_oltmann.xmp.options.PropertyOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * Tests the parameter validation of the [XMPMeta] API.
@@ -230,6 +232,20 @@ class XMPMetaParamErrorsTest {
     }
 
     /**
+     * A null `xml:lang` qualifier value cannot be normalized to a language tag and is rejected
+     * with the API's own exception type.
+     */
+    @Test
+    fun testNullXmlLangQualifierThrowsXmpException() {
+
+        val exception = assertFailsWith<XMPException> {
+            xmpMeta.setProperty(XMPConst.NS_XMP, "p/?xml:lang", null)
+        }
+
+        assertEquals(XMPErrorConst.BADVALUE, exception.errorCode)
+    }
+
+    /**
      * The typed getters reject an empty schema namespace.
      */
     @Test
@@ -258,5 +274,88 @@ class XMPMetaParamErrorsTest {
         assertFailsWith<XMPException> {
             xmpMeta.getPropertyBase64("", "prop")
         }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
+    }
+
+    /**
+     * Setting a property with the internal SCHEMA_NODE flag is rejected so callers cannot turn
+     * a property into a schema root.
+     */
+    @Test
+    fun testSetPropertyRejectsSchemaNodeOption() {
+
+        assertFailsWith<XMPException> {
+            XMPMetaFactory.create().setProperty(
+                XMPConst.NS_XMP,
+                "q",
+                "v",
+                PropertyOptions().setSchemaNode(true)
+            )
+        }.let { assertEquals(XMPErrorConst.BADOPTIONS, it.errorCode) }
+    }
+
+    /**
+     * Copying options returned by getProperty or getQualifier into another property or qualifier
+     * succeeds without leaving phantom qualifier flags on nodes that have no qualifiers yet.
+     */
+    @Test
+    fun testSetPropertyStripsToolkitManagedQualifierFlags() {
+
+        val source = XMPMetaFactory.create()
+        source.setLocalizedText(XMPConst.NS_DC, "title", "x-default", "x-default", "Hello")
+
+        val sourceItem = checkNotNull(source.getLocalizedText(XMPConst.NS_DC, "title", null, "x-default"))
+        assertTrue(sourceItem.getOptions().hasLanguage())
+        assertTrue(sourceItem.getOptions().hasQualifiers())
+
+        val target = XMPMetaFactory.create()
+        target.setProperty(XMPConst.NS_XMP, "Label", sourceItem.getValue(), sourceItem.getOptions())
+
+        val copiedOptions = checkNotNull(target.getProperty(XMPConst.NS_XMP, "Label")).getOptions()
+        assertFalse(copiedOptions.hasQualifiers())
+        assertFalse(copiedOptions.hasLanguage())
+        assertFalse(copiedOptions.hasType())
+        assertFalse(copiedOptions.isQualifier())
+
+        /* Copying a qualifier's options into setQualifier also succeeds and preserves QUALIFIER. */
+        val sourceQual = checkNotNull(source.getQualifier(XMPConst.NS_DC, "title[1]", XMPConst.NS_XML, "lang"))
+        assertTrue(sourceQual.getOptions().isQualifier())
+
+        target.setQualifier(
+            XMPConst.NS_XMP,
+            "Label",
+            XMPConst.NS_XML,
+            "lang",
+            checkNotNull(sourceQual.getValue()),
+            sourceQual.getOptions()
+        )
+
+        val copiedQual = checkNotNull(target.getQualifier(XMPConst.NS_XMP, "Label", XMPConst.NS_XML, "lang"))
+        assertTrue(copiedQual.getOptions().isQualifier())
+    }
+
+    /**
+     * Mutating the options returned by getProperty, getLocalizedText or XMPIterator does not
+     * change the stored node in the XMP tree.
+     */
+    @Test
+    fun testGetterOptionsAreDetached() {
+
+        val xmp = XMPMetaFactory.create()
+        xmp.setProperty(XMPConst.NS_XMP, "Label", "Red")
+        xmp.setLocalizedText(XMPConst.NS_DC, "title", "x-default", "x-default", "Hello")
+
+        val serializedBefore = XMPMetaFactory.serializeToString(xmp)
+
+        checkNotNull(xmp.getProperty(XMPConst.NS_XMP, "Label")).getOptions().setArray(true)
+        checkNotNull(xmp.getLocalizedText(XMPConst.NS_DC, "title", null, "x-default")).getOptions().setStruct(true)
+
+        val iterator = xmp.iterator()
+        while (iterator.hasNext()) {
+            val info = iterator.next()
+            if (info.getPath() == "xmp:Label")
+                info.getOptions().setArray(true)
+        }
+
+        assertEquals(serializedBefore, XMPMetaFactory.serializeToString(xmp))
     }
 }

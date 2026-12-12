@@ -467,6 +467,22 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
     }
 
     /**
+     * Returns [node] itself, or a normalized copy when it is an alt-text array. Serializing must
+     * not reorder the caller's data model just to move the x-default item to the front.
+     */
+    private fun normalizedAltTextArray(node: XMPNode): XMPNode {
+
+        if (!node.options.isArrayAltText())
+            return node
+
+        val copy = node.clone()
+
+        XMPNodeUtils.normalizeLangArray(copy)
+
+        return copy
+    }
+
+    /**
      * Serializes an array property.
      *
      * @param sb   the StringBuilder to append to
@@ -482,13 +498,14 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
         /* This is an array. */
         sb.append('>')
         sb.append(newline)
-        emitRDFArrayTag(sb, node, true, indentLevel + 1)
 
-        if (node.options.isArrayAltText())
-            XMPNodeUtils.normalizeLangArray(node)
+        val arrayNode = normalizedAltTextArray(node)
 
-        serializeCompactRDFElementProps(sb, node, indentLevel + 2)
-        emitRDFArrayTag(sb, node, false, indentLevel + 1)
+        emitRDFArrayTag(sb, arrayNode, true, indentLevel + 1)
+
+        serializeCompactRDFElementProps(sb, arrayNode, indentLevel + 2)
+
+        emitRDFArrayTag(sb, arrayNode, false, indentLevel + 1)
     }
 
     /**
@@ -603,9 +620,7 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
          * Emit using the qualified property pseudo-struct form. The
          * value is output by a call
          * to SerializePrettyRDFProperty with emitAsRDFValue set.
-         */
-
-        /*
+         *
          * *** We're losing compactness in the calls to SerializePrettyRDFProperty.
          * *** Should refactor to have SerializeCompactRDFProperty that does one node.
          */
@@ -736,7 +751,7 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
             sb.append("xmlns:")
             sb.append(actualPrefix)
             sb.append("=\"")
-            sb.append(requireNotNull(actualNamespace))
+            appendNodeValue(sb, requireNotNull(actualNamespace), true)
             sb.append('"')
 
             usedPrefixes.add(actualPrefix)
@@ -903,12 +918,12 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
                     /* This is an array. */
                     sb.append('>')
                     sb.append(newline)
-                    emitRDFArrayTag(sb, node, true, actualIndent + 1)
 
-                    if (node.options.isArrayAltText())
-                        XMPNodeUtils.normalizeLangArray(node)
+                    val arrayNode = normalizedAltTextArray(node)
 
-                    for (child in node.getChildren())
+                    emitRDFArrayTag(sb, arrayNode, true, actualIndent + 1)
+
+                    for (child in arrayNode.getChildren())
                         serializeCanonicalRDFProperty(
                             sb,
                             child,
@@ -917,7 +932,7 @@ internal class XMPRDFWriter(private val options: SerializeOptions) {
                             actualIndent + 2
                         )
 
-                    emitRDFArrayTag(sb, node, false, actualIndent + 1)
+                    emitRDFArrayTag(sb, arrayNode, false, actualIndent + 1)
                 }
 
                 !hasRDFResourceQual -> {

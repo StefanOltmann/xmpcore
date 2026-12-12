@@ -51,6 +51,30 @@ class XMPMetaLocalizedTextTest {
     }
 
     /**
+     * An empty generic language means "no generic language", so the specific language item is
+     * created instead of overwriting the x-default item.
+     */
+    @Test
+    fun testSetLocalizedTextWithEmptyGenericLanguageAddsSpecificItem() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        xmpMeta.setTitle("Hello")
+        xmpMeta.setLocalizedText(XMPConst.NS_DC, "title", "", "de", "Hallo")
+
+        val xDefault = checkNotNull(
+            xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, XMPConst.X_DEFAULT)
+        )
+
+        assertEquals(2, xmpMeta.countArrayItems(XMPConst.NS_DC, "title"))
+        assertEquals(
+            expected = "Hallo",
+            actual = checkNotNull(xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "de")).getValue()
+        )
+        assertEquals(expected = "Hallo", actual = xDefault.getValue())
+    }
+
+    /**
      * The description array created by [XMPMeta.setDescription] is readable via
      * [XMPMeta.getLocalizedText].
      */
@@ -385,6 +409,23 @@ class XMPMetaLocalizedTextTest {
     }
 
     /**
+     * A specific language that normalizes to nothing is rejected like an empty one.
+     */
+    @Test
+    fun testBlankSpecificLanguageThrows() {
+
+        val xmpMeta = XMPMetaFactory.create()
+
+        assertFailsWith<XMPException> {
+            xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "  ")
+        }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
+
+        assertFailsWith<XMPException> {
+            xmpMeta.setLocalizedText(XMPConst.NS_DC, "title", null, "  ", "value")
+        }.let { assertEquals(XMPErrorConst.BADPARAM, it.errorCode) }
+    }
+
+    /**
      * Language tags are normalized when stored.
      */
     @Test
@@ -627,5 +668,91 @@ class XMPMetaLocalizedTextTest {
         assertNotNull(property)
 
         assertNull(property.getValue())
+    }
+
+    /**
+     * Parsing a three-item alt array with x-default second keeps every language value intact.
+     * Only a two-item array may equalize the values.
+     */
+    @Test
+    fun testXDefaultSecondKeepsLanguageValuesInThreeItemArray() {
+
+        /* language=XML */
+        val testXmp = """
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description rdf:about=""
+                  xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:title>
+                  <rdf:Alt>
+                    <rdf:li xml:lang="en-us">Hello</rdf:li>
+                    <rdf:li xml:lang="x-default">Hallo</rdf:li>
+                    <rdf:li xml:lang="de-de">Hallo Welt</rdf:li>
+                  </rdf:Alt>
+                </dc:title>
+              </rdf:Description>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val xmpMeta = XMPMetaFactory.parseFromString(testXmp)
+
+        assertEquals(
+            expected = "Hello",
+            actual = checkNotNull(xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "en-us")).getValue()
+        )
+        assertEquals(
+            expected = "Hallo",
+            actual = checkNotNull(xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "x-default")).getValue()
+        )
+        assertEquals(
+            expected = "Hallo Welt",
+            actual = checkNotNull(xmpMeta.getLocalizedText(XMPConst.NS_DC, "title", null, "de-de")).getValue()
+        )
+    }
+
+    /**
+     * Serializing an alt-text array normalizes a copy, so the in-memory order and values stay
+     * unchanged.
+     */
+    @Test
+    fun testSerializationDoesNotMutateAltTextArray() {
+
+        val xmpMeta = XMPMeta()
+
+        val schema = checkNotNull(XMPNodeUtils.findSchemaNode(xmpMeta.root, XMPConst.NS_DC, true))
+
+        val title = XMPNode(
+            name = "dc:title",
+            value = null,
+            options = PropertyOptions()
+                .setArray(true)
+                .setArrayAlternate(true)
+                .setArrayAltText(true)
+        )
+
+        schema.addChild(title)
+
+        title.addChild(altTextItem("en-us", "Hello"))
+        title.addChild(altTextItem("x-default", "Hallo"))
+        title.addChild(altTextItem("de-de", "Hallo Welt"))
+
+        XMPMetaFactory.serializeToString(xmpMeta)
+
+        assertEquals(
+            expected = listOf("en-us", "x-default", "de-de"),
+            actual = title.getChildren().map { child -> child.getQualifier(1).value }
+        )
+        assertEquals(expected = "Hello", actual = title.getChild(1).value)
+    }
+
+    /**
+     * Creates an alt-text array item with the given language qualifier.
+     */
+    private fun altTextItem(language: String, value: String): XMPNode {
+
+        val item = XMPNode(XMPConst.ARRAY_ITEM_NAME, value)
+
+        item.addQualifier(XMPNode(XMPConst.XML_LANG, language))
+
+        return item
     }
 }

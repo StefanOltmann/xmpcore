@@ -228,8 +228,11 @@ internal object XMPNodeUtils {
 
         } catch (ex: XMPException) {
 
-            /* If new notes have been created prior to the error, delete them */
-            if (rootImplicitNode != null)
+            /*
+             * If new nodes have been created prior to the error, delete them. Without creation
+             * an implicit node existed before the lookup, so nothing may be deleted.
+             */
+            if (createNodes && rootImplicitNode != null)
                 deleteNode(rootImplicitNode)
 
             throw ex
@@ -281,7 +284,12 @@ internal object XMPNodeUtils {
         val strValue = serializeNodeValue(value)
 
         node.value = if (node.options.isQualifier() && XMPConst.XML_LANG == node.name)
-            normalizeLangValue(requireNotNull(strValue))
+            normalizeLangValue(
+                strValue ?: throw XMPException(
+                    "An xml:lang qualifier must have a value.",
+                    XMPErrorConst.BADVALUE
+                )
+            )
         else
             strValue
     }
@@ -298,21 +306,37 @@ internal object XMPNodeUtils {
     @kotlin.jvm.JvmStatic
     fun verifySetOptions(options: PropertyOptions, itemValue: Any?): PropertyOptions {
 
-        if (options.isArrayAltText())
-            options.setArrayAlternate(true)
+        if (options.isSchemaNode())
+            throw XMPException("Toolkit-internal SCHEMA_NODE option is not allowed", XMPErrorConst.BADOPTIONS)
 
-        if (options.isArrayAlternate())
-            options.setArrayOrdered(true)
+        /*
+         * Work on a copy and strip qualifier status bits that the toolkit maintains
+         * automatically on nodes, so copying options from getProperty()/getQualifier()
+         * stays valid without fabricating phantom flags on unqualified nodes.
+         */
+        val managedFlags = PropertyOptions.QUALIFIER or
+            PropertyOptions.HAS_QUALIFIERS or
+            PropertyOptions.HAS_LANGUAGE or
+            PropertyOptions.HAS_TYPE or
+            PropertyOptions.DELETE_EXISTING
 
-        if (options.isArrayOrdered())
-            options.setArray(true)
+        val cleaned = PropertyOptions(options.getOptions() and managedFlags.inv())
 
-        if (options.isCompositeProperty() && itemValue != null && itemValue.toString().isNotEmpty())
+        if (cleaned.isArrayAltText())
+            cleaned.setArrayAlternate(true)
+
+        if (cleaned.isArrayAlternate())
+            cleaned.setArrayOrdered(true)
+
+        if (cleaned.isArrayOrdered())
+            cleaned.setArray(true)
+
+        if (cleaned.isCompositeProperty() && itemValue != null && itemValue.toString().isNotEmpty())
             throw XMPException("Structs and arrays can't have values", XMPErrorConst.BADOPTIONS)
 
-        options.assertConsistency(options.getOptions())
+        cleaned.assertConsistency(cleaned.getOptions())
 
-        return options
+        return cleaned
     }
 
     /**
@@ -326,6 +350,22 @@ internal object XMPNodeUtils {
 
         if (value == null)
             return null
+
+        /*
+         * Non-finite floats have no XMP representation and would be written as the literals
+         * "NaN" or "Infinity", which no other tool accepts as a number.
+         */
+        val isNonFiniteFloat = when (value) {
+            is Double -> !value.isFinite()
+            is Float -> !value.isFinite()
+            else -> false
+        }
+
+        if (isNonFiniteFloat)
+            throw XMPException(
+                "Non-finite doubles are not valid XMP values.",
+                XMPErrorConst.BADVALUE
+            )
 
         /*
          * Kotlin/JS and Kotlin/Wasm erase the number types: every number answers
@@ -602,7 +642,7 @@ internal object XMPNodeUtils {
                 arrayNode.removeChild(index)
                 arrayNode.addChild(1, child)
 
-                if (index == 2)
+                if (index == 2 && arrayNode.getChildrenLength() == 2)
                     arrayNode.getChild(2).value = child.value
 
                 break

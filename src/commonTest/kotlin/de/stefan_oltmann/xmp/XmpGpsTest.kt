@@ -74,6 +74,18 @@ class XmpGpsTest {
         assertNull(XmpGps.parse("53,13,60N", "8,14.3797E"))
 
         assertNull(XmpGps.parse("not-a-coordinate", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("-53,13.1635S", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,-13.1635N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,abcN", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("5.3E1,13N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,-0.5N", "8,14.3797E"))
+
+        assertNull(XmpGps.parse("53,13,30,1N", "8,14.3797E"))
     }
 
     /**
@@ -144,13 +156,34 @@ class XmpGpsTest {
     }
 
     /**
-     * Minute values below 0.001 render in exponent notation like the JVM's double rendering,
-     * which the renderer must reproduce byte-identically on every platform.
+     * Minute values below 0.001 render as plain fractions, so the library's own parser reads
+     * them back without mistaking the exponent letter for a hemisphere.
      */
     @Test
-    fun testRendersSmallMinutesInExponentNotation() {
+    fun testRendersSmallMinutesAsPlainFraction() {
 
-        assertEquals("0,5.0E-4N", XmpGps(0.0005 / 60.0, 0.0).toLatitudeDdm())
+        assertEquals("0,0.0005N", XmpGps(0.0005 / 60.0, 0.0).toLatitudeDdm())
+
+        assertEquals("53,0.0001N", XmpGps(53.000001, 10.0).toLatitudeDdm())
+    }
+
+    /**
+     * A position just above a whole degree survives the DDM write-read round-trip. The tiny
+     * minute fraction must not change the position by reading the exponent as seconds.
+     */
+    @Test
+    fun testRoundTripOfSmallMinuteOffsets() {
+
+        for (degree in -89..89) {
+
+            val gps = XmpGps(degree + 1.0E-6, -degree - 1.0E-6)
+
+            val parsed = checkNotNull(
+                XmpGps.parse(gps.toLatitudeDdm(), gps.toLongitudeDdm())
+            )
+
+            assertTrue(XmpGps.equivalent(gps, parsed), "Round trip failed at degree $degree")
+        }
     }
 
     /**

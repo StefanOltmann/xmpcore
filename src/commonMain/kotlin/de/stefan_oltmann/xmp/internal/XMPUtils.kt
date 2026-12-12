@@ -26,6 +26,14 @@ internal object XMPUtils {
     private val BASE64_WHITESPACE = charArrayOf(' ', '\t', '\r', '\n')
 
     /**
+     * The XMP grammar for decimal floats: an optional sign, integer/fractional digits (allowing
+     * leading or trailing decimal points like `.5` and `5.`), and an optional exponent. It
+     * rejects platform-specific forms such as hexadecimal floats, type suffixes (`d`/`f`), and
+     * special values (`NaN`/`Infinity`), so a file reads identically on every platform.
+     */
+    private val DOUBLE_REGEX = Regex("""[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?""")
+
+    /**
      * Convert from string to Boolean.
      *
      * @param value The string representation of the Boolean.
@@ -106,7 +114,18 @@ internal object XMPUtils {
             if (rawValue.isNullOrEmpty())
                 throw XMPException(XMPErrorConst.EMPTY_CONVERT_STRING_TEXT, XMPErrorConst.BADVALUE)
 
-            return rawValue.toDouble()
+            val trimmed = rawValue.trim()
+
+            if (!DOUBLE_REGEX.matches(trimmed))
+                throw XMPException("Invalid double string", XMPErrorConst.BADVALUE)
+
+            val value = trimmed.toDouble()
+
+            /* Overflow turns a grammatically valid value into infinity. */
+            if (!value.isFinite())
+                throw XMPException("Invalid double string", XMPErrorConst.BADVALUE)
+
+            return value
 
         } catch (ex: NumberFormatException) {
             throw XMPException("Invalid double string", XMPErrorConst.BADVALUE, ex)

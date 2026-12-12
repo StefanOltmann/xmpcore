@@ -1,24 +1,24 @@
 [versions]
 # Kotlin and Android
-kotlin = "2.4.20"
+kotlin = "2.5.0"
 android-gradle-plugin = "9.4.0"
 android-compile-sdk = "37"
 android-min-sdk = "21"
 
 # Build and Analysis Tools
-detekt = "2.0.0-alpha.6"
-kover = "0.9.9"
+detekt = "2.0.0-alpha.8"
+kover = "0.9.11"
 build-time-tracker = "5.0.2"
-git-versioning = "6.4.4"
-gradle-versions = "0.61.0"
+git-versioning = "7.0.0"
+gradle-versions = "0.67.0"
 maven-publish = "0.37.0"
 
 # Resources
-resources = "0.16.2"
+resources = "0.17.0"
 
 # Libraries
 xmlutil = "1.0.2.1"
-kotlinx-io = "0.9.1"
+kotlinx-io = "0.9.3"
 
 [libraries]
 # XML Processing

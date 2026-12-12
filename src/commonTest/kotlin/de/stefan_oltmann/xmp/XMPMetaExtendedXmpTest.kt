@@ -1,6 +1,7 @@
 package de.stefan_oltmann.xmp
 
 import de.stefan_oltmann.xmp.internal.XMPErrorConst
+import de.stefan_oltmann.xmp.options.PropertyOptions
 import de.stefan_oltmann.xmp.options.SerializeOptions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -17,22 +18,11 @@ import kotlin.test.assertTrue
  */
 class XMPMetaExtendedXmpTest {
 
-    private val maxMainPacketBytes = 600
+    private val maxMainPacketBytes = ExtendedXmpTestPackets.MAX_MAIN_PACKET_BYTES
 
-    private val maxExtendedChunkBytes = 200
+    private val maxExtendedChunkBytes = ExtendedXmpTestPackets.MAX_EXTENDED_CHUNK_BYTES
 
-    /**
-     * The registered schema namespaces of the test packet, so the serializer writes one
-     * `rdf:Description` block per schema and the partitioner can keep some and move others.
-     */
-    private val schemaNamespaces = listOf(
-        XMPConst.NS_DC,
-        XMPConst.NS_XMP,
-        XMPConst.NS_EXIF,
-        XMPConst.NS_TIFF,
-        XMPConst.NS_PHOTOSHOP,
-        XMPConst.NS_IPTC_CORE
-    )
+    private val schemaNamespaces = ExtendedXmpTestPackets.schemaNamespaces
 
     /**
      * A packet that fits into the size limit needs no extended chunks and is returned with
@@ -127,6 +117,63 @@ class XMPMetaExtendedXmpTest {
         val xmpMeta = XMPMetaFactory.parseFromString(merged)
 
         assertAllPropertiesPresent(xmpMeta, schemaNamespaces.size, 5)
+    }
+
+    /**
+     * A nested `rdf:Description` inside a struct must stay part of its top-level block. The
+     * splitter previously treated the nested element as a block boundary, so both the main
+     * packet and the extended data became ill-formed XML.
+     */
+    @Test
+    fun testPartitionNestedDescriptionRoundTrip() {
+
+        for (useCanonicalFormat in listOf(false, true)) {
+
+            val packet = createNestedDescriptionPacket(useCanonicalFormat)
+
+            val partition = XMPMetaFactory.partitionPacket(
+                packet,
+                maxMainPacketBytes,
+                maxExtendedChunkBytes
+            )
+
+            assertTrue(partition.extendedChunks.isNotEmpty())
+
+            assertTrue(partition.mainPacket.encodeToByteArray().size <= maxMainPacketBytes)
+
+            val xmpMeta = XMPMetaFactory.parseFromString(
+                partition.mainPacket,
+                partition.extendedChunks
+            )
+
+            assertEquals(
+                expected = "True",
+                actual = xmpMeta.getStructField(
+                    XMPConst.NS_EXIF,
+                    "Flash",
+                    XMPConst.NS_EXIF,
+                    "Fired"
+                )?.getValue(),
+                message = "canonical: $useCanonicalFormat"
+            )
+
+            assertEquals(
+                expected = "high",
+                actual = xmpMeta.getStructField(
+                    XMPConst.NS_EXIF,
+                    "Flash/exif:Mode",
+                    XMPConst.NS_EXIF,
+                    "Level"
+                )?.getValue(),
+                message = "canonical: $useCanonicalFormat"
+            )
+
+            assertEquals(
+                expected = "value-0-with-some-length",
+                actual = xmpMeta.getPropertyString(XMPConst.NS_EXIF, "Bulk0"),
+                message = "canonical: $useCanonicalFormat"
+            )
+        }
     }
 
     /**
@@ -274,6 +321,43 @@ class XMPMetaExtendedXmpTest {
         val reparsed = XMPMetaFactory.parseFromString(partition.mainPacket)
 
         assertEquals(description, reparsed.getPropertyString(XMPConst.NS_DC, "source"))
+    }
+
+    /**
+     * A single-quoted marker text in a property value is user data as well. Compact
+     * serialization writes unqualified simple values as attributes, where single quotes stay
+     * literal, so the stale-reference removal must not mistake the text for an attribute.
+     */
+    @Test
+    fun testPartitionKeepsSingleQuotedMarkerTextInAttributeValue() {
+
+        val descriptions = listOf(
+            """xmpNote:HasExtendedXMP='0123456789ABCDEF0123456789ABCDEF' after""",
+            """before xmpNote:HasExtendedXMP='0123456789ABCDEF0123456789ABCDEF' after"""
+        )
+
+        for (description in descriptions) {
+
+            val xmpMeta = XMPMetaFactory.create()
+
+            xmpMeta.setProperty(XMPConst.NS_DC, "source", description)
+
+            val packet = XMPMetaFactory.serializeToString(xmpMeta, SerializeOptions())
+
+            assertTrue(packet.contains(description))
+
+            val partition = XMPMetaFactory.partitionPacket(
+                packet,
+                maxMainPacketBytes,
+                maxExtendedChunkBytes
+            )
+
+            assertTrue(partition.extendedChunks.isEmpty())
+
+            val reparsed = XMPMetaFactory.parseFromString(partition.mainPacket)
+
+            assertEquals(description, reparsed.getPropertyString(XMPConst.NS_DC, "source"))
+        }
     }
 
     /**
@@ -531,65 +615,66 @@ class XMPMetaExtendedXmpTest {
     /**
      * Builds a packet with the given number of schema blocks and properties per schema.
      */
-    private fun createPacket(schemaCount: Int, propertiesPerSchema: Int): String {
+    private fun createPacket(schemaCount: Int, propertiesPerSchema: Int): String =
+        ExtendedXmpTestPackets.createPacket(schemaCount, propertiesPerSchema)
+
+    /**
+     * Builds an oversized packet whose `exif:Flash` struct has a simple attribute field and
+     * a nested struct, so the compact writer emits an inner `rdf:Description`; the canonical
+     * writer emits one for every struct.
+     */
+    private fun createNestedDescriptionPacket(useCanonicalFormat: Boolean): String {
 
         val xmpMeta = XMPMetaFactory.create()
 
-        for (schemaIndex in 0 until schemaCount)
-            for (propertyIndex in 0 until propertiesPerSchema)
-                xmpMeta.setProperty(
-                    schemaNamespaces[schemaIndex],
-                    "testProperty$propertyIndex",
-                    "value-$schemaIndex-$propertyIndex-with-some-length"
-                )
+        xmpMeta.setProperty(
+            XMPConst.NS_EXIF,
+            "Flash",
+            null,
+            PropertyOptions().setStruct(true)
+        )
 
-        return XMPMetaFactory.serializeToString(xmpMeta, SerializeOptions())
+        xmpMeta.setProperty(XMPConst.NS_EXIF, "Flash/exif:Fired", "True")
+
+        xmpMeta.setProperty(
+            XMPConst.NS_EXIF,
+            "Flash/exif:Mode",
+            null,
+            PropertyOptions().setStruct(true)
+        )
+
+        xmpMeta.setProperty(XMPConst.NS_EXIF, "Flash/exif:Mode/exif:Level", "high")
+
+        for (index in 0 until 8)
+            xmpMeta.setProperty(
+                XMPConst.NS_EXIF,
+                "Bulk$index",
+                "value-$index-with-some-length"
+            )
+
+        return XMPMetaFactory.serializeToString(
+            xmpMeta,
+            SerializeOptions().setUseCanonicalFormat(useCanonicalFormat)
+        )
     }
 
     /**
      * Builds a main packet that references extended data through the element form.
      */
-    private fun createMainPacketWithReference(guid: String): String = """
-        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-          <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/">
-            <dc:title>Titel</dc:title>
-          </rdf:Description>
-          <rdf:Description rdf:about="" xmlns:xmpNote="http://ns.adobe.com/xmp/note/">
-            <xmpNote:HasExtendedXMP>$guid</xmpNote:HasExtendedXMP>
-          </rdf:Description>
-        </rdf:RDF>
-    """.trimIndent()
+    private fun createMainPacketWithReference(guid: String): String =
+        ExtendedXmpTestPackets.createMainPacketWithReference(guid)
 
     /**
      * Verifies that every property of the test packet is readable with its original value.
      */
-    private fun assertAllPropertiesPresent(xmpMeta: XMPMeta, schemaCount: Int, propertiesPerSchema: Int) {
-
-        for (schemaIndex in 0 until schemaCount) {
-
-            val namespace = schemaNamespaces[schemaIndex]
-
-            for (propertyIndex in 0 until propertiesPerSchema) {
-
-                assertEquals(
-                    expected = "value-$schemaIndex-$propertyIndex-with-some-length",
-                    actual = xmpMeta.getPropertyString(namespace, "testProperty$propertyIndex"),
-                    message = "schema $schemaIndex, property $propertyIndex"
-                )
-            }
-        }
-    }
+    private fun assertAllPropertiesPresent(xmpMeta: XMPMeta, schemaCount: Int, propertiesPerSchema: Int): Unit =
+        ExtendedXmpTestPackets.assertAllPropertiesPresent(xmpMeta, schemaCount, propertiesPerSchema)
 
     /**
      * Extracts the GUID of the `xmpNote:HasExtendedXMP` reference of the main packet.
      */
-    private fun findReferenceGuid(mainPacket: String): String {
-
-        val match = Regex("<xmpNote:HasExtendedXMP>([0-9A-Fa-f]{32})</xmpNote:HasExtendedXMP>")
-            .find(mainPacket)
-
-        return requireNotNull(match?.groupValues?.get(1)) { "No reference found in main packet" }
-    }
+    private fun findReferenceGuid(mainPacket: String): String =
+        ExtendedXmpTestPackets.findReferenceGuid(mainPacket)
 
     /**
      * Reads the big-endian total length field of a chunk.
